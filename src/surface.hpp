@@ -21,6 +21,7 @@ struct SurfaceOptions {
   bool weatherCompute = true;
   bool atmosphericOptics = true;
   bool whitecaps = true;
+  bool weatherComputeAuto = true;
 };
 struct TravelLocation {
   double latitude, longitude;

@@ -1,0 +1,94 @@
+{
+  "hardware": {
+    "cpu": "Intel Core i7-10875H",
+    "gpu": "Mesa Intel UHD Graphics (CML GT2)",
+    "driver": "Mesa 26.3.1 / i915"
+  },
+  "resolution": [
+    1920,
+    1080
+  ],
+  "envelope": {
+    "memory_mib": 1100,
+    "cpu_percent": 90,
+    "reserve_mib": 768
+  },
+  "method": "Surfaceless EGL; sequential diagnostics, not a compositor presentation test or controlled sustained-FPS certification.",
+  "fixed_clock_profiles": {
+    "forest": {
+      "compute_median_ms": 67.825897,
+      "fragment_median_ms": 63.023608,
+      "reduction_percent": 7.0803177140436375
+    },
+    "coast": {
+      "compute_median_ms": 76.110604,
+      "fragment_median_ms": 73.073759,
+      "reduction_percent": 3.99004191321356
+    },
+    "storm": {
+      "compute_median_ms": 42.544841,
+      "fragment_median_ms": 40.066176,
+      "reduction_percent": 5.826006025031328
+    },
+    "night": {
+      "compute_median_ms": 56.175393,
+      "fragment_median_ms": 55.460097,
+      "reduction_percent": 1.2733262053013172
+    }
+  },
+  "ordinary_benchmarks": {
+    "baseline": {
+      "render_ms": 64.758363,
+      "gpu_ms": 63.456958,
+      "submit_ms": 0.8335790000000001,
+      "wait_ms": 63.8838525
+    },
+    "optimized": {
+      "render_ms": 63.9658205,
+      "gpu_ms": 62.4815415,
+      "submit_ms": 0.779509,
+      "wait_ms": 63.0441665
+    }
+  },
+  "requested_gpu_coordinate_bytes_saved": 38707200,
+  "profile_inputs": {
+    "forest": {
+      "sky": 510,
+      "route": 162000,
+      "weather": 1790900000
+    },
+    "coast": {
+      "sky": 1740,
+      "route": 5600.390625,
+      "weather": 1790900000
+    },
+    "storm": {
+      "sky": 510,
+      "route": 162000,
+      "weather": 1260
+    },
+    "night": {
+      "sky": 1200,
+      "route": 162000,
+      "weather": 1790900000
+    }
+  },
+  "profile_warmup_frames": 30,
+  "profile_measured_frames": 45,
+  "ordinary_frames_per_run": 120,
+  "ordinary_warmup_frames": 30,
+  "raw_files": [
+    "coast-compute.csv",
+    "coast-fragment.csv",
+    "final-baseline-0.csv",
+    "final-baseline-1.csv",
+    "final-optimized-0.csv",
+    "final-optimized-1.csv",
+    "forest-compute.csv",
+    "forest-fragment.csv",
+    "night-compute.csv",
+    "night-fragment.csv",
+    "storm-compute.csv",
+    "storm-fragment.csv"
+  ]
+}

@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "optics.hpp"
+#include "native_render_policy.hpp"
 #include "ocean_foam.hpp"
 #include "projection.hpp"
 #include "sky_catalog.hpp"
@@ -102,15 +103,6 @@ struct GLState {
   }
 };
 
-void scalar(GLuint p, const char *n, float v) {
-  glUniform1f(glGetUniformLocation(p, n), v);
-}
-void integer(GLuint p, const char *n, int v) {
-  glUniform1i(glGetUniformLocation(p, n), v);
-}
-void vector(GLuint p, const char *n, Vec3 v) {
-  glUniform3f(glGetUniformLocation(p, n), v.x, v.y, v.z);
-}
 GLuint compile(GLenum type, const std::string &source) {
   GLuint s = glCreateShader(type);
   const char *p = source.c_str();
@@ -170,6 +162,18 @@ struct ImageBindings {
 };
 #endif
 } // namespace
+void Renderer::scalar(GLuint p, const char *n, float v) {
+  if (const GLint location = uniformLocation(p, n); location >= 0)
+    glUniform1f(location, v);
+}
+void Renderer::integer(GLuint p, const char *n, int v) {
+  if (const GLint location = uniformLocation(p, n); location >= 0)
+    glUniform1i(location, v);
+}
+void Renderer::vector(GLuint p, const char *n, Vec3 v) {
+  if (const GLint location = uniformLocation(p, n); location >= 0)
+    glUniform3f(location, v.x, v.y, v.z);
+}
 std::string Renderer::defaultDataDirectory() {
   if (const char *p = std::getenv("OBSERVATORY_DATA_DIR"))
     return p;
@@ -565,6 +569,13 @@ Renderer::Renderer(std::string dir, StarfieldOptions options,
     starfield.galaxy = graphics->features[2];
     starfield.stars = graphics->features[3];
   }
+#ifndef __EMSCRIPTEN__
+  if (surfaceOptions.weatherComputeAuto &&
+      preferFragmentWeather(
+          reinterpret_cast<const char *>(glGetString(GL_VENDOR)),
+          reinterpret_cast<const char *>(glGetString(GL_RENDERER))))
+    surfaceOptions.weatherCompute = false;
+#endif
   const GLState state;
   glGenVertexArrays(1, &vao);
   transProgram = program("transmittance.frag");
@@ -917,7 +928,7 @@ void Renderer::weatherPixelCoordinates(Target &pixels, int w, int h,
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glViewport(0, 0, w, h);
   glUseProgram(weatherPixelProgram);
-  glUniform2f(glGetUniformLocation(weatherPixelProgram, "uWeatherCacheSize"),
+  glUniform2f(uniformLocation(weatherPixelProgram, "uWeatherCacheSize"),
               cacheWidth, cacheHeight);
   glBindFramebuffer(GL_FRAMEBUFFER, pixels.framebuffer);
   quad(weatherPixelProgram);
@@ -946,7 +957,7 @@ void Renderer::dispatchWeather(GLuint p, const Target &pixels,
 #endif
 void Renderer::common(GLuint p, const Scene &s, int w, int h) {
   glUseProgram(p);
-  glUniform2f(glGetUniformLocation(p, "uResolution"), w, h);
+  glUniform2f(uniformLocation(p, "uResolution"), w, h);
   vector(p, "uForward", s.forward);
   vector(p, "uRight", s.right);
   vector(p, "uUp", s.cameraUp);
@@ -989,7 +1000,7 @@ void Renderer::common(GLuint p, const Scene &s, int w, int h) {
 }
 void Renderer::weatherUniforms(GLuint p, const Scene &s) {
   integer(p, "uWeatherEnabled", bool(weatherProgram));
-  glUniform2f(glGetUniformLocation(p, "uWhitecaps"), whitecapState[0],
+  glUniform2f(uniformLocation(p, "uWhitecaps"), whitecapState[0],
               whitecapState[1]);
   glActiveTexture(GL_TEXTURE15);
   glBindTexture(GL_TEXTURE_3D, weatherNoiseTexture);
@@ -1001,11 +1012,11 @@ void Renderer::weatherUniforms(GLuint p, const Scene &s) {
   vector(p, "uWeatherRegionalOffset", v.regionalOffset);
   vector(p, "uWeatherCirrusOffset", v.cirrusOffset);
   vector(p, "uWeatherPlanetDirection", normalized(s.local(-s.observer)));
-  glUniform4f(glGetUniformLocation(p, "uWeatherKind"), v.cover, v.storm,
+  glUniform4f(uniformLocation(p, "uWeatherKind"), v.cover, v.storm,
               v.stratus, v.cirrus);
-  glUniform4f(glGetUniformLocation(p, "uWeatherLayer"), v.base, v.thickness,
+  glUniform4f(uniformLocation(p, "uWeatherLayer"), v.base, v.thickness,
               v.fog, v.fogTop);
-  glUniform4f(glGetUniformLocation(p, "uWeatherFlash"), v.flash.x, v.flash.y,
+  glUniform4f(uniformLocation(p, "uWeatherFlash"), v.flash.x, v.flash.y,
               v.flash.z, v.flashRadiance);
   scalar(p, "uWeatherRain", v.rain);
   auto east = geographicEast({s.latitude, s.longitude});
@@ -1014,7 +1025,7 @@ void Renderer::weatherUniforms(GLuint p, const Scene &s) {
   float frame[9] = {float(east.x),  float(east.y),  float(east.z),
                     float(up.x),    float(up.y),    float(up.z),
                     float(north.x), float(north.y), float(north.z)};
-  glUniformMatrix3fv(glGetUniformLocation(p, "uWeatherFrame"), 1, GL_FALSE,
+  glUniformMatrix3fv(uniformLocation(p, "uWeatherFrame"), 1, GL_FALSE,
                      frame);
 }
 void Renderer::cloudUniforms(GLuint p, const Scene &s, double seconds) {
@@ -1034,14 +1045,14 @@ void Renderer::cloudUniforms(GLuint p, const Scene &s, double seconds) {
     offsets[2 * i + 1] =
         std::remainder((seconds * .003 + cloudNorth) * frequencies[i], 256.);
   }
-  glUniform2fv(glGetUniformLocation(p, "uCloudOffset[0]"), 5, offsets);
+  glUniform2fv(uniformLocation(p, "uCloudOffset[0]"), 5, offsets);
   bind(p, 8, "uNoise", noise);
 }
 void Renderer::rings(GLuint p, const Scene &s, bool enabled) {
   integer(p, "uRingsEnabled", enabled);
   vector(p, "uRingCenter", s.local(-s.observer));
   vector(p, "uRingNormal", s.local(giantPole()));
-  glUniform2f(glGetUniformLocation(p, "uRingBounds"), ringInner, ringOuter);
+  glUniform2f(uniformLocation(p, "uRingBounds"), ringInner, ringOuter);
   bind(p, 5, "uRingProfile", ringProfile);
 }
 void Renderer::render(int w, int h, double seconds, double day, float opacity,
@@ -1132,7 +1143,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
   glBeginQuery(GL_TIME_ELAPSED_EXT, skyProfileQueries[0]);
 #endif
   common(backgroundProgram, s, w, h);
-  glUniformMatrix3fv(glGetUniformLocation(backgroundProgram, "uStarFrame"), 1,
+  glUniformMatrix3fv(uniformLocation(backgroundProgram, "uStarFrame"), 1,
                      GL_FALSE, matrix);
   glActiveTexture(GL_TEXTURE2);
   glBindTexture(GL_TEXTURE_CUBE_MAP, galaxy);
@@ -1145,7 +1156,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
 #endif
   if (starfield.stars) {
     common(starProgram, s, w, h);
-    glUniformMatrix3fv(glGetUniformLocation(starProgram, "uStarFrame"), 1,
+    glUniformMatrix3fv(uniformLocation(starProgram, "uStarFrame"), 1,
                        GL_FALSE, matrix);
     const double sigma = std::max(.4, .55 * h / 1080.);
     scalar(starProgram, "uStarSigma", sigma);
@@ -1177,7 +1188,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
           {float(p.x), float(p.y), float(p.z), float(body.radius)});
     }
     integer(ringProgram, "uRingOccluderCount", ringOccluders.size() / 4);
-    glUniform4fv(glGetUniformLocation(ringProgram, "uRingOccluders"),
+    glUniform4fv(uniformLocation(ringProgram, "uRingOccluders"),
                  ringOccluders.size() / 4, ringOccluders.data());
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -1237,9 +1248,9 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
       rings(bodyShader, s, drawRings);
       integer(bodyShader, "uRingOccluderCount", ringOccluders.size() / 4);
       if (!ringOccluders.empty())
-        glUniform4fv(glGetUniformLocation(bodyShader, "uRingOccluders"),
+        glUniform4fv(uniformLocation(bodyShader, "uRingOccluders"),
                      ringOccluders.size() / 4, ringOccluders.data());
-      glUniform4f(glGetUniformLocation(bodyShader, "uBody"), center.x, center.y,
+      glUniform4f(uniformLocation(bodyShader, "uBody"), center.x, center.y,
                   center.z, b.radius);
       integer(bodyShader, "uMaterial", b.material);
       scalar(bodyShader, "uSpin", std::remainder(b.spin, 2 * pi));
@@ -1268,7 +1279,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
         }
       integer(bodyShader, "uOccluderCount", occluders.size() / 4);
       if (!occluders.empty())
-        glUniform4fv(glGetUniformLocation(bodyShader, "uOccluders"),
+        glUniform4fv(uniformLocation(bodyShader, "uOccluders"),
                      occluders.size() / 4, occluders.data());
       glEnable(GL_SCISSOR_TEST);
       glScissor(bounds.x, bounds.y, bounds.width, bounds.height);
@@ -1345,15 +1356,15 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
       bind(p, 10, "uAtmosphericOptics", opticsPhaseTexture);
       bind(p, 3, "uWeatherRainCache", rainDensityCache.texture);
       integer(p, "uAtmosphericOpticsEnabled", surfaceOptions.atmosphericOptics);
-      glUniform2f(glGetUniformLocation(p, "uOpticsLiquid"),
+      glUniform2f(uniformLocation(p, "uOpticsLiquid"),
                   weatherState.cloudLiquid, weatherState.fogLiquid);
       const double elevation = std::asin(std::clamp(s.sunLocal.y, -1., 1.));
-      glUniform2f(glGetUniformLocation(p, "uOpticsSun"), elevation,
+      glUniform2f(uniformLocation(p, "uOpticsSun"), elevation,
                   std::cos(elevation));
       glActiveTexture(GL_TEXTURE12);
       glBindTexture(GL_TEXTURE_3D, weatherLightTexture);
       integer(p, "uWeatherLightCache", 12);
-      glUniform2f(glGetUniformLocation(p, "uWeatherResolution"), weather.width,
+      glUniform2f(uniformLocation(p, "uWeatherResolution"), weather.width,
                   weather.height);
       scalar(p, "uSurfaceFraction", surface->coverageFraction());
       bind(p, 11, "uSurfaceDistance", surface->distanceTexture());
@@ -1482,7 +1493,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
   bind(postProgram, 6, "uTerrainGeometry", terrainGeometry);
   bind(postProgram, 7, "uHorizonA", horizonA);
   bind(postProgram, 8, "uHorizonB", horizonB);
-  glUniform2f(glGetUniformLocation(postProgram, "uWaterOffset"),
+  glUniform2f(uniformLocation(postProgram, "uWaterOffset"),
               std::remainder(seconds * .496, 2 * pi),
               std::remainder(seconds * .157, 2 * pi));
   scalar(postProgram, "uOpacity", opacity);
@@ -1654,7 +1665,7 @@ void Renderer::emissions(const Scene &s, int w, int h, EmissionFrame frame,
                                      float(point.z), float(b.radius)});
   }
   integer(emissionProgram, "uEmissionOccluderCount", blockers.size() / 4);
-  glUniform4fv(glGetUniformLocation(emissionProgram, "uEmissionOccluders"),
+  glUniform4fv(uniformLocation(emissionProgram, "uEmissionOccluders"),
                blockers.size() / 4, blockers.data());
   glBindVertexArray(emissionVao);
   glBindBuffer(GL_ARRAY_BUFFER, emissionBuffer);

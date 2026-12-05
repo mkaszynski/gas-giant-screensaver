@@ -5,6 +5,7 @@
 #include "surface_renderer.hpp"
 #include "system.hpp"
 #include "weather.hpp"
+#include "uniform_locations.hpp"
 #include <GLES3/gl3.h>
 #include <memory>
 #include <optional>
@@ -93,6 +94,15 @@ public:
   }
 
 private:
+  UniformLocations uniformLocations;
+  GLint uniformLocation(GLuint program, const char *name) {
+    return uniformLocations.get(program, name, [](unsigned p, const char *n) {
+      return glGetUniformLocation(p, n);
+    });
+  }
+  void scalar(GLuint, const char *, float);
+  void integer(GLuint, const char *, int);
+  void vector(GLuint, const char *, Vec3);
   struct Target {
     GLuint texture = 0, framebuffer = 0, depth = 0, skyTexture = 0;
     int width = 0, height = 0;

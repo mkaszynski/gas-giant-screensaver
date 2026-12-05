@@ -387,7 +387,16 @@ Capture and measure the real renderer:
 ```sh
 nix run . -- --capture twilight.png --time 1180 --width 1920 --height 1080
 nix run . -- --benchmark 180 --time 900 --width 1920 --height 1080
+# No X11/Wayland connection, native window or desktop required:
+env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL nix run .#gas-giant-screensaver -- --headless --capture frame.png --time 510
 ```
+
+`--headless` uses an owned surfaceless EGL pbuffer for capture, recording or
+benchmarking. It never connects to X11/Wayland or falls back to a desktop window.
+It cannot be combined with interactive debug controls or fullscreen. Use a
+native runtime compatible with the system graphics driver. [Intel platform
+measurements and backend selection](docs/INTEL_PLATFORM.md) describe the current
+Comet Lake optimization and its limits.
 
 The separate [native cadence tool](docs/FRAME_PACING.md) measures packaged
 Hyprlock surface submissions on an owned headless output. It does not measure

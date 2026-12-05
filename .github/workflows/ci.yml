@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build and software-rendering dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build pkg-config libglfw3-dev libgles2-mesa-dev libpng-dev xvfb xdotool python3-venv
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build pkg-config libglfw3-dev libgles2-mesa-dev libegl1-mesa-dev libpng-dev xvfb xdotool python3-venv
       - name: Build
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOBSERVATORY_BUILD_WEATHER_BENCHMARK=ON && cmake --build build --parallel 2
       - name: Unit and CLI tests
@@ -36,6 +36,7 @@ jobs:
         run: python3 tests/test_frame_profile.py
       - name: GPU behavior on Mesa software renderer
         run: |
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL /tmp/sky-model-tests/bin/python tests/test_headless.py
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/ring-render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/projection-render-tests

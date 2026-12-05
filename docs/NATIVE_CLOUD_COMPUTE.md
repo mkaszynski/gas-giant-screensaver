@@ -1,5 +1,9 @@
 # Native cloud compute
 
+[Comet Lake measurements](INTEL_PLATFORM.md) select the equivalent fragment
+solver on the measured Intel UHD architecture; `--weather-compute` retains an
+explicit comparison override. Other architectures keep the existing policy.
+
 The native cloud pass can execute the existing weather shader as an OpenGL
 compute program. Its 16×4 workgroups reduce the measured cost of the expensive
 volume integration on the development computer. This is an execution change:

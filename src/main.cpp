@@ -1,6 +1,7 @@
 #define GLFW_INCLUDE_ES3
 #include "debug_overlay.hpp"
 #include "frame_pacing.hpp"
+#include "headless_context.hpp"
 #include "native_render_policy.hpp"
 #include "preview_statistics.hpp"
 #include "renderer.hpp"
@@ -60,7 +61,7 @@ int main(int argc, char **argv) {
            auroraBrightness = 1000, travelTime = -1, travelSpeed = 1;
     SurfaceOptions surface{true};
     bool fullscreen = false, drawRings = true, drawEmissions = true,
-         debug = false;
+         debug = false, headless = false;
     StarfieldOptions starfield;
     std::string qualityName;
     MeteorOptions meteorOptions;
@@ -81,7 +82,8 @@ int main(int argc, char **argv) {
                "--capture FILE.png     Render a hidden deterministic "
                "screenshot\n  --benchmark N          Measure N synchronized "
                "render frames\n  --benchmark-output FILE.csv  Save per-frame "
-               "costs and cache events\n  --data-dir PATH        Assets and "
+               "costs and cache events\n  --headless             Use isolated "
+               "EGL for capture/record/benchmark\n  --data-dir PATH        Assets and "
                "shaders "
                "directory\n  --record DIRECTORY     Write a numbered PNG "
                "sequence\n  --frames N             Recording length (default "
@@ -121,6 +123,7 @@ int main(int argc, char **argv) {
                "reflections\n"
                "  --no-weather-cache      Trace every cloud ray for "
                "comparison\n"
+               "  --weather-compute       Force compute clouds for comparison\n"
                "  --no-weather-compute    Use fragment clouds for comparison\n"
                "  --fixed-view            Previous stationary landscape "
                "comparison\n"
@@ -158,6 +161,11 @@ int main(int argc, char **argv) {
         surface.weatherCache = false;
         continue;
       }
+      if (a == "--weather-compute") {
+        surface.weatherCompute = true;
+        surface.weatherComputeAuto = false;
+        continue;
+      }
       if (a == "--no-weather-compute") {
         surface.weatherCompute = false;
         continue;
@@ -172,6 +180,10 @@ int main(int argc, char **argv) {
       }
       if (a == "--fullscreen") {
         fullscreen = true;
+        continue;
+      }
+      if (a == "--headless") {
+        headless = true;
         continue;
       }
       if (a == "--no-galaxy") {
@@ -266,31 +278,43 @@ int main(int argc, char **argv) {
       throw std::runtime_error("Use either --capture or --record");
     if (debug && (!capture.empty() || !record.empty() || benchmark))
       throw std::runtime_error("--debug requires an interactive preview");
+    if (headless && (fullscreen || debug ||
+                     (capture.empty() && record.empty() && !benchmark)))
+      throw std::runtime_error(
+          "--headless requires capture, record or benchmark and forbids "
+          "fullscreen/debug");
     if (!record.empty())
       std::filesystem::create_directories(record);
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
     glfwSetErrorCallback(
         [](int, const char *msg) { std::cerr << msg << '\n'; });
-    if (!glfwInit())
-      throw std::runtime_error("Cannot initialize GLFW display");
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-    glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
-    glfwWindowHint(GLFW_VISIBLE, capture.empty() && record.empty() && !benchmark
-                                     ? GLFW_TRUE
-                                     : GLFW_FALSE);
-    GLFWmonitor *monitor = fullscreen ? glfwGetPrimaryMonitor() : nullptr;
-    if (monitor) {
-      auto mode = glfwGetVideoMode(monitor);
-      w = mode->width;
-      h = mode->height;
+    std::unique_ptr<HeadlessContext> offscreen;
+    GLFWwindow *window = nullptr;
+    if (headless) {
+      offscreen = std::make_unique<HeadlessContext>(w, h);
+    } else {
+      if (!glfwInit())
+        throw std::runtime_error("Cannot initialize GLFW display");
+      glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+      glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+      glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+      glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
+      glfwWindowHint(GLFW_VISIBLE, capture.empty() && record.empty() && !benchmark
+                                       ? GLFW_TRUE
+                                       : GLFW_FALSE);
+      GLFWmonitor *monitor = fullscreen ? glfwGetPrimaryMonitor() : nullptr;
+      if (monitor) {
+        auto mode = glfwGetVideoMode(monitor);
+        w = mode->width;
+        h = mode->height;
+      }
+      window = glfwCreateWindow(w, h, "Gas Giant Observatory", monitor, nullptr);
+      if (!window)
+        throw std::runtime_error("Cannot create GLES 3 window");
+      glfwMakeContextCurrent(window);
+      glfwSwapInterval(0);
     }
-    GLFWwindow *window =
-        glfwCreateWindow(w, h, "Gas Giant Observatory", monitor, nullptr);
-    if (!window)
-      throw std::runtime_error("Cannot create GLES 3 window");
     const bool interactive = capture.empty() && record.empty() && !benchmark;
     PreviewPointerInput pointerInput;
     if (interactive) {
@@ -314,8 +338,7 @@ int main(int argc, char **argv) {
       });
       glfwSetInputMode(window, GLFW_STICKY_KEYS, GLFW_TRUE);
     }
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(0);
+    glViewport(0, 0, w, h);
     std::cerr << "Renderer: " << glGetString(GL_RENDERER) << "\n";
     {
       if (time < 0)
@@ -405,13 +428,14 @@ int main(int argc, char **argv) {
       int frames = 0;
       PreviewFrameRate frameRate;
       FramePacer framePacer(fps);
-      while (!glfwWindowShouldClose(window) && !interrupted) {
+      while ((!window || !glfwWindowShouldClose(window)) && !interrupted) {
         auto frameStart = Clock::now();
         double elapsed =
             std::chrono::duration<double>(frameStart - start).count();
         if (timeout > 0 && elapsed >= timeout)
           break;
-        glfwPollEvents();
+        if (window)
+          glfwPollEvents();
         if (controls) {
           int ww, wh;
           double x, y;
@@ -452,11 +476,13 @@ int main(int argc, char **argv) {
           fps = quality->fps;
           framePacer = FramePacer(fps);
         }
-        if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS ||
-            glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS)
+        if (window && (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS ||
+                       glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS))
           break;
-        glfwGetFramebufferSize(window, &w, &h);
-        if (w == 0 || h == 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
+        if (window)
+          glfwGetFramebufferSize(window, &w, &h);
+        if (window && (w == 0 || h == 0 ||
+                       glfwGetWindowAttrib(window, GLFW_ICONIFIED))) {
           glfwWaitEventsTimeout(.25);
           continue;
         }
@@ -552,7 +578,8 @@ int main(int argc, char **argv) {
             break;
           continue;
         }
-        glfwSwapBuffers(window);
+        if (window)
+          glfwSwapBuffers(window);
         if (interactive)
           frameRate.presented(
               std::chrono::duration<double>(Clock::now() - start).count());
@@ -599,7 +626,8 @@ int main(int argc, char **argv) {
       if (query)
         glDeleteQueries(1, &query);
     }
-    glfwDestroyWindow(window);
+    if (window)
+      glfwDestroyWindow(window);
     glfwTerminate();
     return 0;
   } catch (const std::exception &e) {
