@@ -62,9 +62,15 @@ def main():
         identity = ['--uid=' + str(user.pw_uid), '--setenv=HOME=' + user.pw_dir]
     # Retain final cgroup counters without the --pipe/RemainAfterExit pairing
     # rejected by newer systemd. Forward a private append-only service log.
-    with tempfile.NamedTemporaryFile(mode='r+', encoding='utf-8', errors='replace',
-                                     prefix='observatory-output-') as output:
+    with tempfile.TemporaryDirectory(prefix='observatory-output-') as directory, \
+         tempfile.NamedTemporaryFile(mode='r+', encoding='utf-8', errors='replace',
+                                     dir=directory, prefix='service-') as output:
         if os.geteuid() == 0 and 'SUDO_UID' in os.environ:
+            # systemd opens stdout before dropping privileges. A runner-owned
+            # file directly in sticky /tmp is rejected by fs.protected_regular.
+            # Keep its private parent root-owned and non-writable by the child,
+            # allowing traversal only; the log itself remains mode 0600.
+            os.chmod(directory, 0o711)
             os.chown(output.name, int(os.environ['SUDO_UID']), int(os.environ['SUDO_GID']))
         launch = ['systemd-run', *mode, '--service-type=exec', '--remain-after-exit', '--unit=' + unit,
                   '--working-directory=' + str(Path.cwd()), *identity,

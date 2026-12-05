@@ -59,7 +59,8 @@ to reach a frame-rate target.
 ## Verification and headless use
 
 The original and candidate native applications produced identical RGB pixels
-for the targeted odd-size daylight, storm and night/meteor captures. Native CPU
+for the targeted odd-size daylight, storm and night/meteor captures, and for
+a separate 1920×1080 daylight comparison. Native CPU
 checks cover backend selection, explicit CLI options, uniform-cache ownership,
 program/name separation and inactive uniforms. CI runs the existing full native
 image suites, browser parity and memory checks, and Nix/Hyprlock builds.
@@ -77,5 +78,8 @@ advancing-clock modes for reproducible comparisons.
 The resource wrapper retains its CPU, memory, task and time caps on systemd 262.
 It starts an exec service, forwards a private service log, monitors the actual
 service until completion, and derives success from its recorded exit status.
+Logs live inside an owned non-sticky directory: privileged CI permits child
+traversal while keeping the parent root-owned and the log mode 0600. This avoids
+Linux rejecting a runner-owned log directly in root-owned sticky `/tmp`.
 Launcher success alone cannot certify the command; missing service evidence,
 OOM, signals and monitoring deadlines fail closed.

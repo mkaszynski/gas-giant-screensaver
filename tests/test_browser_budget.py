@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ spec.loader.exec_module(budget)
 
 
 class Budget(unittest.TestCase):
-    def launch(self, delegate=False, status=0, states=None, log=None):
+    def launch(self, delegate=False, status=0, states=None, log=None, privileged=False):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / 'report.json'
             command = ['browser_budget', '--report', str(report)]
@@ -30,7 +31,7 @@ class Budget(unittest.TestCase):
                     return 'MemAvailable: 99999999 kB\n'
                 return original(path, *args, **kwargs)
 
-            with patch('sys.argv', command), patch.object(budget.os, 'geteuid', return_value=1000), \
+            with patch('sys.argv', command), patch.object(budget.os, 'geteuid', return_value=0 if privileged else 1000), \
                  patch.object(Path, 'read_text', read), \
                  patch.object(budget.subprocess, 'Popen', return_value=process) as launch, \
                  patch.object(budget.subprocess, 'run') as run, \
@@ -41,13 +42,20 @@ class Budget(unittest.TestCase):
                     def result_for(command, **kwargs):
                         return MagicMock(stdout=next(pending) if 'show' in command else '')
                     run.side_effect = result_for
-                if log:
-                    def start(command):
-                        path = next(x.removeprefix('StandardOutput=append:') for x in command
-                                    if x.startswith('StandardOutput=append:'))
-                        Path(path).write_text(log)
-                        return process
-                    launch.side_effect = start
+                def start(command):
+                    path = Path(next(x.removeprefix('StandardOutput=append:') for x in command
+                                     if x.startswith('StandardOutput=append:')))
+                    # A private, non-sticky parent avoids systemd's stdout
+                    # setup failure for runner-owned files in root-owned /tmp.
+                    self.assertNotEqual(path.parent, Path(tempfile.gettempdir()))
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                    if privileged:
+                        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o711)
+                        self.assertEqual(path.parent.stat().st_uid, os.getuid())
+                    if log:
+                        path.write_text(log)
+                    return process
+                launch.side_effect = start
                 result = budget.main()
             return result, launch.call_args.args[0], json.loads(report.read_text()), launch.call_count
 
@@ -70,6 +78,13 @@ class Budget(unittest.TestCase):
                 self.assertNotIn('--wait', command)
                 self.assertNotIn('--pipe', command)
                 self.assertTrue(any(x.startswith('StandardOutput=append:') for x in command))
+
+    def test_privileged_runner_log_has_a_safe_accessible_parent(self):
+        with patch.dict(os.environ, {'SUDO_UID': str(os.getuid()),
+                                     'SUDO_GID': str(os.getgid())}):
+            result, command, _, _ = self.launch(privileged=True)
+        self.assertEqual(result, 0)
+        self.assertIn('--uid=' + str(os.getuid()), command)
 
     def test_actual_service_result_controls_success(self):
         for result, code, status, expected in (
