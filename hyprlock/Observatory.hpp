@@ -5,6 +5,7 @@
 #include "../../observatory/renderer.hpp"
 #include "IWidget.hpp"
 #include <memory>
+struct CObservatoryScene;
 class CObservatory : public IWidget {
 public:
   ~CObservatory();
@@ -19,7 +20,8 @@ public:
 private:
   AWP<CObservatory> weakSelf;
   ASP<CTimer> timer;
-  std::unique_ptr<observatory::Renderer> renderer;
+  std::shared_ptr<observatory::Renderer> renderer;
+  std::shared_ptr<CObservatoryScene> sharedScene;
   std::unique_ptr<observatory::DebugOverlay> controls;
   WP<COutput> owner;
   bool pointerDown = false;

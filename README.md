@@ -95,10 +95,13 @@ The viewport aspect is preserved independently of device pixel ratio.
 Both backends request a high-performance GPU. The corner hint identifies the
 applied quality and whether terrain is moving; Auto Low is a reduced preview.
 
-Measured performance differs by backend: the validated native 1080p flights
-meet 30 fps, while the High-quality AMD browser diagnostic measures 20.76 fps.
+Measured performance differs by hardware and backend: the validated AMD native
+1080p flights meet 30 fps, while the High-quality AMD browser diagnostic measures 20.76 fps.
 Browser 30 fps remains an optimization target. See the
 [measurements and limitations](docs/BROWSER_GPU_TIMING.md).
+Intel UHD remains below 30 fps at full native quality. Matching lock-screen
+outputs share their complete scene image to avoid duplicate rendering; see the
+[Intel measurements](docs/INTEL_GPU_TIMING.md).
 
 Move to the upper-right corner (or focus the corner button with Tab) to open the
 shared native debug panel. Choose **Graphics** for the overall Low–High slider

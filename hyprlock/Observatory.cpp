@@ -3,10 +3,53 @@
 #include "../../core/hyprlock.hpp"
 #include "../../helpers/Color.hpp"
 #include "../../helpers/Log.hpp"
+#include "../../observatory/shared_frame.hpp"
 #include "../Renderer.hpp"
+#include <EGL/egl.h>
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <hyprlang.hpp>
+#include <iterator>
 #include <linux/input-event-codes.h>
+#include <map>
+#include <tuple>
+
+struct CObservatoryScene {
+  std::shared_ptr<observatory::Renderer> renderer;
+  observatory::SharedFrame frame;
+  explicit CObservatoryScene(int fps)
+      : renderer(std::make_shared<observatory::Renderer>(
+            observatory::Renderer::defaultDataDirectory(),
+            observatory::StarfieldOptions{},
+            observatory::SurfaceOptions{true})),
+        frame(fps) {}
+};
+namespace {
+auto sharedSceneFor(int width, int height, int fps, int day, double lightning,
+                    double aurora) {
+  // FBOs/VAOs are context-local. Never share a renderer merely because two EGL
+  // contexts belong to the same device. Weak ownership retires all resources
+  // when the last matching widget disappears.
+  using Key = std::tuple<uintptr_t, int, int, int, int, uint64_t, uint64_t>;
+  static std::map<Key, std::weak_ptr<CObservatoryScene>> scenes;
+  const Key key{reinterpret_cast<uintptr_t>(eglGetCurrentContext()),
+                width,
+                height,
+                fps,
+                day,
+                std::bit_cast<uint64_t>(lightning),
+                std::bit_cast<uint64_t>(aurora)};
+  for (auto it = scenes.begin(); it != scenes.end();)
+    it = it->second.expired() ? scenes.erase(it) : std::next(it);
+  auto scene = scenes[key].lock();
+  if (!scene) {
+    scene = std::make_shared<CObservatoryScene>(fps);
+    scenes[key] = scene;
+  }
+  return scene;
+}
+} // namespace
 CObservatory::~CObservatory() {
   if (timer)
     timer->cancel();
@@ -62,9 +105,9 @@ bool CObservatory::draw(const SRenderData &data) {
   if (!failed) {
     try {
       if (!renderer) {
-        renderer = std::make_unique<observatory::Renderer>(
-            observatory::Renderer::defaultDataDirectory(),
-            observatory::StarfieldOptions{}, observatory::SurfaceOptions{true});
+        sharedScene = sharedSceneFor(viewport.x, viewport.y, fps, day,
+                                     lightningBrightness, auroraBrightness);
+        renderer = sharedScene->renderer;
         controls =
             std::make_unique<observatory::DebugOverlay>(time, day, false);
         auto quality = observatory::GraphicsSettings{};
@@ -92,14 +135,23 @@ bool CObservatory::draw(const SRenderData &data) {
       controls->menu.pointer(viewport.x / scale, viewport.y / scale,
                              focusedHere ? pos.x : -1, focusedHere ? pos.y : -1,
                              pointerDown, realElapsed, focusedHere);
+      // Opening controls gives this output its own renderer before any seek,
+      // preset or quality change. Closing the panel retains its chosen state.
+      if (sharedScene && controls->menu.open()) {
+        renderer = std::make_shared<observatory::Renderer>(
+            observatory::Renderer::defaultDataDirectory(),
+            observatory::StarfieldOptions{}, observatory::SurfaceOptions{true});
+        sharedScene.reset();
+      }
       // The debug clock follows normal lock motion. Unlock deceleration is
       // applied independently so neither debug controls nor pause affect PAM.
       const double seconds =
           controls->time(realElapsed) + elapsed - realElapsed;
       if (qualityRevision != controls->menu.graphics.revision) {
         glFinish();
+        sharedScene.reset();
         renderer.reset();
-        renderer = std::make_unique<observatory::Renderer>(
+        renderer = std::make_shared<observatory::Renderer>(
             observatory::Renderer::defaultDataDirectory(),
             observatory::StarfieldOptions{}, observatory::SurfaceOptions{true},
             controls->menu.graphics.applied);
@@ -107,16 +159,26 @@ bool CObservatory::draw(const SRenderData &data) {
         fps = controls->menu.graphics.applied.fps;
         framePacer = observatory::FramePacer(fps);
       }
-      renderer->setWeatherPreset(controls->menu.weather());
-      renderer->setMeteorFrame(
-          {controls->menu.meteorOptions.mode == observatory::MeteorMode::Preview
-               ? controls->menu.meteorTime(realElapsed)
-               : seconds,
-           1. / fps, controls->menu.meteorOptions});
-      renderer->render(viewport.x, viewport.y, seconds, day, data.opacity, true,
-                       true,
-                       {seconds, std::max(.001, double(data.motionScale) / fps),
-                        true, true, lightningBrightness, auroraBrightness});
+      auto renderScene = [&] {
+        renderer->setWeatherPreset(controls->menu.weather());
+        renderer->setMeteorFrame({controls->menu.meteorOptions.mode ==
+                                          observatory::MeteorMode::Preview
+                                      ? controls->menu.meteorTime(realElapsed)
+                                      : seconds,
+                                  1. / fps, controls->menu.meteorOptions});
+        renderer->render(
+            viewport.x, viewport.y, seconds, day, data.opacity, true, true,
+            {seconds, std::max(.001, double(data.motionScale) / fps), true,
+             true, lightningBrightness, auroraBrightness});
+      };
+      if (sharedScene && sharedScene.use_count() > 1 && data.opacity == 1.F &&
+          data.motionScale == 1.F) {
+        sharedScene->frame.draw(output, viewport.x, viewport.y, renderScene);
+      } else {
+        if (sharedScene)
+          sharedScene->frame.invalidate();
+        renderScene();
+      }
       controls->menu.meteorDark = renderer->meteorDarkEnough();
       controls->draw(viewport.x, viewport.y, viewport.x / scale,
                      viewport.y / scale, realElapsed, data.opacity);
@@ -125,6 +187,7 @@ bool CObservatory::draw(const SRenderData &data) {
       failed = true;
       controls.reset();
       renderer.reset();
+      sharedScene.reset();
     }
   }
   if (failed)
