@@ -121,6 +121,7 @@ int main() {
                                 {210600., 360.},
                                 {0., 1740.}}) {
         SurfaceOptions options{true, 0, route};
+        options.weatherComputeAuto = false;
         Renderer compute(data, {}, options);
         require(compute.computingWeather(),
                 "native compute path must be active");
@@ -205,6 +206,7 @@ int main() {
       }
       {
         SurfaceOptions options{true, 0, 162000};
+        options.weatherComputeAuto = false;
         options.weatherCache = false;
         Renderer compute(data, {}, options);
         require(!compute.computingWeatherCache(),

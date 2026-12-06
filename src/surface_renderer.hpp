@@ -1,6 +1,7 @@
 #pragma once
 #include "surface.hpp"
 #include "surface_work.hpp"
+#include "uniform_locations.hpp"
 #include <GLES3/gl3.h>
 #include <functional>
 #include <future>
@@ -32,6 +33,15 @@ public:
                 const std::function<void(GLuint)> &);
 
 private:
+  UniformLocations uniformLocations;
+  GLint uniformLocation(GLuint program, const char *name) {
+    return uniformLocations.get(program, name, [](unsigned p, const char *n) {
+      return glGetUniformLocation(p, n);
+    });
+  }
+  void vec(GLuint, const char *, Vec3);
+  void scalar(GLuint, const char *, float);
+  void bind(GLuint, int, const char *, GLuint);
   SurfaceWorld terrain;
   SurfaceMesh mesh, recycled;
   SurfaceBuildWorkspace buildWorkspace;

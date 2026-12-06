@@ -96,8 +96,8 @@ void Renderer::drawMeteors(const Scene &s, int width, int height, double day) {
   if (meteorVertices.empty())
     return;
   common(meteorProgram, s, width, height);
-  glUniform1i(glGetUniformLocation(meteorProgram, "uMeteorManual"), preview);
-  glUniform1i(glGetUniformLocation(meteorProgram, "uMeteorReveal"), false);
+  glUniform1i(uniformLocation(meteorProgram, "uMeteorManual"), preview);
+  glUniform1i(uniformLocation(meteorProgram, "uMeteorReveal"), false);
   glDisable(GL_DEPTH_TEST);
   glEnable(GL_BLEND);
   glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
@@ -117,10 +117,10 @@ void Renderer::revealMeteors(const Scene &s, int width, int height,
   // Destination alpha is transmission, so blending provides (1-T) without
   // sampling a framebuffer attachment or allocating another render target.
   common(meteorProgram, s, width, height);
-  glUniform1i(glGetUniformLocation(meteorProgram, "uMeteorManual"), true);
-  glUniform1i(glGetUniformLocation(meteorProgram, "uMeteorReveal"), true);
+  glUniform1i(uniformLocation(meteorProgram, "uMeteorManual"), true);
+  glUniform1i(uniformLocation(meteorProgram, "uMeteorReveal"), true);
   bind(meteorProgram, 15, "uMeteorSurface", surfaceTexture);
-  glUniform1f(glGetUniformLocation(meteorProgram, "uMeteorSurfaceFraction"),
+  glUniform1f(uniformLocation(meteorProgram, "uMeteorSurfaceFraction"),
               surface->coverageFraction());
   glDisable(GL_DEPTH_TEST);
   glEnable(GL_BLEND);

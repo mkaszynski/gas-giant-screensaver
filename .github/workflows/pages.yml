@@ -25,7 +25,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install offline shader tools
-        run: sudo apt-get update && sudo apt-get install -y glslang-tools spirv-cross libglfw3-dev libgles2-mesa-dev libpng-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools spirv-cross libglfw3-dev libgles2-mesa-dev libegl1-mesa-dev libpng-dev xvfb
       - name: Shader conversion and uniform data tests
         run: |
           python3 tests/test_webgpu_shaders.py

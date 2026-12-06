@@ -71,17 +71,6 @@ GLuint link(const std::string &root, const char *vert, const char *frag,
   }
   return p;
 }
-void vec(GLuint p, const char *n, Vec3 v) {
-  glUniform3f(glGetUniformLocation(p, n), v.x, v.y, v.z);
-}
-void scalar(GLuint p, const char *n, float v) {
-  glUniform1f(glGetUniformLocation(p, n), v);
-}
-void bind(GLuint p, int unit, const char *n, GLuint t) {
-  glActiveTexture(GL_TEXTURE0 + unit);
-  glBindTexture(GL_TEXTURE_2D, t);
-  glUniform1i(glGetUniformLocation(p, n), unit);
-}
 GLuint arrayTexture(const std::vector<std::string> &files, int size) {
   GLuint texture = 0;
   glGenTextures(1, &texture);
@@ -143,6 +132,20 @@ void check() {
     throw std::runtime_error("Surface framebuffer unavailable");
 }
 } // namespace
+void SurfaceRenderer::vec(GLuint p, const char *n, Vec3 v) {
+  if (const GLint location = uniformLocation(p, n); location >= 0)
+    glUniform3f(location, v.x, v.y, v.z);
+}
+void SurfaceRenderer::scalar(GLuint p, const char *n, float v) {
+  if (const GLint location = uniformLocation(p, n); location >= 0)
+    glUniform1f(location, v);
+}
+void SurfaceRenderer::bind(GLuint p, int unit, const char *n, GLuint t) {
+  glActiveTexture(GL_TEXTURE0 + unit);
+  glBindTexture(GL_TEXTURE_2D, t);
+  glUniform1i(uniformLocation(p, n), unit);
+}
+
 SurfaceRenderer::SurfaceRenderer(const std::string &root, bool reflections,
                                  bool culling, bool waterLod, bool weather)
     : terrain(root + "/assets/world/moon.ggworld"),
@@ -579,7 +582,7 @@ void SurfaceRenderer::shadowMap(int slot, int cascade, Vec3 sun, Vec3 eye) {
   glViewport(0, 0, 2048, 2048);
   glClear(GL_DEPTH_BUFFER_BIT);
   glUseProgram(shadowProgram);
-  glUniformMatrix4fv(glGetUniformLocation(shadowProgram, "uShadowMatrix"), 1,
+  glUniformMatrix4fv(uniformLocation(shadowProgram, "uShadowMatrix"), 1,
                      GL_FALSE, m);
   draw({{{right, extent - dot(eye, right)},
          {-right, extent + dot(eye, right)},
@@ -850,35 +853,35 @@ GLuint SurfaceRenderer::render(const Scene &s, TravelLocation location, int w,
     const GLuint program = drawProgram;
     lighting(program);
     vec(program, "uEye", passEye);
-    glUniformMatrix3fv(glGetUniformLocation(program, "uMeshFrame"), 1, GL_FALSE,
+    glUniformMatrix3fv(uniformLocation(program, "uMeshFrame"), 1, GL_FALSE,
                        frame);
     vec(program, "uForward", view.forward);
     vec(program, "uRight", view.right);
     vec(program, "uUp", view.cameraUp);
     vec(program, "uSun", s.sunLocal);
     scalar(program, "uTanFov", std::tan(29 * pi / 180));
-    glUniform2f(glGetUniformLocation(program, "uResolution"), passWidth,
+    glUniform2f(uniformLocation(program, "uResolution"), passWidth,
                 passHeight);
     scalar(program, "uPlanetLight", s.giantLight);
     vec(program, "uPlanetDirection", normalized(s.local(-s.observer)));
     scalar(program, "uEclipse", s.sunVisibility);
     scalar(program, "uSceneScale", 4096);
     scalar(program, "uObserverHeight", s.altitudeMeters / 1000.);
-    glUniform1i(glGetUniformLocation(program, "uTerrainShadows"), mesh.hasLand);
+    glUniform1i(uniformLocation(program, "uTerrainShadows"), mesh.hasLand);
     double globalX = surfaceRadius * mesh.center.longitude,
            globalZ = surfaceRadius * mesh.center.latitude;
-    glUniform2f(glGetUniformLocation(program, "uMaterialOffset"),
+    glUniform2f(uniformLocation(program, "uMaterialOffset"),
                 std::remainder(globalX, 24. * 310.),
                 std::remainder(globalZ, 24. * 310.));
     scalar(program, "uGeologyPhase",
            std::remainder((globalX * .03 + globalZ * .015) * (2 * pi / 50.),
                           2 * pi));
-    glUniform2f(glGetUniformLocation(program, "uCanopyOffset"),
+    glUniform2f(uniformLocation(program, "uCanopyOffset"),
                 std::remainder(globalX, 512.), std::remainder(globalZ, 512.));
     auto reliefCenter =
         terrain.reliefCoordinates(mesh.center.latitude, mesh.center.longitude);
     glUniform2f(
-        glGetUniformLocation(program, "uReliefOffset"),
+        uniformLocation(program, "uReliefOffset"),
         std::remainder(reliefCenter[0] + .5 * terrain.reliefTexelMeters(),
                        terrain.reliefSpan()),
         std::remainder(reliefCenter[1] + .5 * terrain.reliefTexelMeters(),
@@ -910,10 +913,10 @@ GLuint SurfaceRenderer::render(const Scene &s, TravelLocation location, int w,
             2 * pi);
       }
     }
-    glUniform4fv(glGetUniformLocation(program, "uWaves[0]"), 4, waves);
-    glUniform3f(glGetUniformLocation(program, "uFoamPhase"), foamPhases[0],
+    glUniform4fv(uniformLocation(program, "uWaves[0]"), 4, waves);
+    glUniform3f(uniformLocation(program, "uFoamPhase"), foamPhases[0],
                  foamPhases[1], foamPhases[2]);
-    glUniformMatrix4fv(glGetUniformLocation(program, "uShadowMatrix[0]"), 4,
+    glUniformMatrix4fv(uniformLocation(program, "uShadowMatrix[0]"), 4,
                        GL_FALSE, shadowMatrices[0]);
 
     bind(program, 2, "uScene", scene);
@@ -930,22 +933,22 @@ GLuint SurfaceRenderer::render(const Scene &s, TravelLocation location, int w,
                      : 0.;
       mix[i] = t * t * (3. - 2. * t);
     }
-    glUniform2fv(glGetUniformLocation(program, "uShadowBlend"), 1, mix);
-    glUniform4i(glGetUniformLocation(program, "uShadowSlots"), shadowCurrent[0],
+    glUniform2fv(uniformLocation(program, "uShadowBlend"), 1, mix);
+    glUniform4i(uniformLocation(program, "uShadowSlots"), shadowCurrent[0],
                 shadowNext[0], shadowCurrent[1], shadowNext[1]);
     bind(program, 7, "uCanopy", canopy);
     glActiveTexture(GL_TEXTURE6);
     glBindTexture(GL_TEXTURE_2D_ARRAY, reliefMaterial);
-    glUniform1i(glGetUniformLocation(program, "uReliefMaterial"), 6);
+    glUniform1i(uniformLocation(program, "uReliefMaterial"), 6);
     glActiveTexture(GL_TEXTURE11);
     glBindTexture(GL_TEXTURE_2D_ARRAY, physicalAlbedo);
-    glUniform1i(glGetUniformLocation(program, "uPhysicalAlbedo"), 11);
+    glUniform1i(uniformLocation(program, "uPhysicalAlbedo"), 11);
     glActiveTexture(GL_TEXTURE12);
     glBindTexture(GL_TEXTURE_2D_ARRAY, physicalNormal);
-    glUniform1i(glGetUniformLocation(program, "uPhysicalNormal"), 12);
+    glUniform1i(uniformLocation(program, "uPhysicalNormal"), 12);
     glActiveTexture(GL_TEXTURE13);
     glBindTexture(GL_TEXTURE_2D_ARRAY, crownShadows);
-    glUniform1i(glGetUniformLocation(program, "uCrownShadows"), 13);
+    glUniform1i(uniformLocation(program, "uCrownShadows"), 13);
   };
   const bool reflectedLand =
       reflectionsEnabled && mesh.hasLand && mesh.hasWater;
@@ -980,8 +983,8 @@ GLuint SurfaceRenderer::render(const Scene &s, TravelLocation location, int w,
     uniforms(pass, s, eye, w, h);
     glActiveTexture(GL_TEXTURE14);
     glBindTexture(GL_TEXTURE_2D, reflectedLand ? reflectionTexture : scene);
-    glUniform1i(glGetUniformLocation(pass, "uLandReflection"), 14);
-    glUniform1i(glGetUniformLocation(pass, "uLandReflectionEnabled"),
+    glUniform1i(uniformLocation(pass, "uLandReflection"), 14);
+    glUniform1i(uniformLocation(pass, "uLandReflectionEnabled"),
                 reflectedLand);
   };
   if (waterProgram && mesh.hasWater)
