@@ -1,4 +1,5 @@
 #version 300 es
+#define OBSERVATORY_WEATHER_EXPLICIT_ATMOSPHERE
 precision highp float;
 #ifdef OBSERVATORY_WEATHER_COMPUTE
 vec2 uv;
@@ -129,7 +130,6 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  // 48 midpoint samples alias the cloud field into horizontal bands.
  float span=max(0.,finish-start),baseStep=span/clamp(span/.15,12.,96.);
  if(uWeatherSkyPass&&span<=0.)return vec4(0.,0.,0.,1.);
- vec3 viewSky=sky(d);
  bool reused=false;
  if(span>0.&&allowSkyCache){
   vec4 cached;
@@ -137,6 +137,7 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
   if(reused){L=cached.rgb/uSceneScale;T=cached.a;}
  }
  if(span>0.&&!reused){
+  vec3 viewSky=sky(d);
   WeatherLighting lightingTerms=weatherLighting(d);
   lightingTerms.ambient+=lightingTerms.planet;
   vec3 dropletPhase=cloudOpticsPhase(d,lightingTerms.forward);
@@ -215,12 +216,15 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  if(uWeatherKind.w>.001&&highDistance>0.&&highDistance<end){
   float tau=weatherCirrus(d*highDistance)/max(.2,abs(d.y))*(1.-smoothstep(70.,100.,highDistance));
   float a=1.-exp(-tau);
+  // Zero opacity is an exact identity; avoid unused lighting lookups.
+  if(a>0.){
   WeatherLighting terms=weatherLighting(d);
   vec3 light=weatherLightPrepared(terms,9.5,exp(-.1*vec2(1.,.2)));
   light+=transmission(uTrans,9.5,uSun.y)*terms.sunlit*exp(-.1)*
          (iceOpticsPhase(d,terms.forward)-vec3(terms.forward));
   if(highDistance<start){L=light*a+L*(1.-a);T*=1.-a;}
   else {L+=T*light*a;T*=1.-a;}
+  }
  }
  // A shallow moisture-dependent aerosol/fog bank sits in valleys and above
  // water. Integrate height, including curvature, rather than a screen overlay.
@@ -248,6 +252,9 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  }
  float fogOptical=min(5.,end*.25*(fogColumn*uWeatherLayer.z+rainColumn*uWeatherRain*.025));
  float fogT=exp(-fogOptical);
+ // With unit transmission, the entire foreground composite is an identity.
+ if(fogT==1.)return vec4(min(L*uSceneScale,vec3(60000.)),T);
+ vec3 viewSky=sky(d);
  vec3 fogLight=viewSky+transmission(uTrans,uWeatherLayer.w,uSun.y)*
                 max(0.,uSun.y)*uEclipse*.03+vec3(.97,.98,1.)*uPlanetLight*.15;
  vec3 point=rainColumn>1.e-6?rainMoment/rainColumn:d*(end*.5);
