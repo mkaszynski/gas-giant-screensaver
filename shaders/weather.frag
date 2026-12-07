@@ -74,9 +74,24 @@ float weatherRainDensity(vec3 column){
 
 // No per-frame dither or stochastic reprojection: bounded, stable quadrature
 // produces clean screenshots and avoids temporal trails on moons and ridges.
+#ifdef OBSERVATORY_NATIVE_PREPARED_RAY
+// The geographic transform is linear. Prepare its ray and height coefficients
+// once per optical column instead of multiplying a matrix at every density tap.
+vec3 densityRayNoise,densityRayRegion,densityNoiseOrigin,densityRegionOrigin,densityHeightFrame;
+float densityCurvature;
+float marchDensity(vec3 direction,float distance,float lod){
+ float height=uObserverHeight+direction.y*distance+densityCurvature*distance*distance;
+ vec3 q=densityNoiseOrigin+densityRayNoise*distance+densityHeightFrame*height;
+ vec3 region=densityRegionOrigin+densityRayRegion*distance;
+ return weatherDensityAt(height,q,region,lod)*(1.-smoothstep(75.,100.,distance));
+}
+
+#else
 float marchDensity(vec3 direction,float distance,float lod){
  return weatherDensity(direction*distance,uObserverHeight,lod)*(1.-smoothstep(75.,100.,distance));
 }
+#endif
+
 #ifndef OBSERVATORY_WEATHER_COMPUTE
 #include "weather_quadrature.glsl"
 #endif
@@ -111,6 +126,14 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
   WeatherLighting lightingTerms=weatherLighting(d);
   lightingTerms.ambient+=lightingTerms.planet;
   vec3 dropletPhase=cloudOpticsPhase(d,lightingTerms.forward);
+#ifdef OBSERVATORY_NATIVE_PREPARED_RAY
+  vec3 frameRay=weatherPoint(d);
+  densityRayNoise=frameRay/14.;densityRayRegion=frameRay/384.;
+  densityNoiseOrigin=uWeatherFrame[1]*(uObserverHeight/14.)+uWeatherOffset;
+  densityRegionOrigin=uWeatherFrame[1]*(uObserverHeight/384.)+uWeatherRegionalOffset;
+  densityHeightFrame=uWeatherFrame[1]*(2./14.);
+  densityCurvature=dot(d.xz,d.xz)/(2.*Rg);
+#endif
   float position=start;
   for(int i=0;i<96;++i){
    if(position>=finish)break;

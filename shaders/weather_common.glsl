@@ -51,16 +51,15 @@ float weatherDensityLod(float footprint){
  if(lambda<=.125)return -3.;
  return min(log2(lambda),3.);
 }
-float weatherDensity(vec3 p,float observerHeight,float lod){
- float height=weatherHeight(p,observerHeight);
+// One density field for both world-space probes and prepared view-ray probes.
+float weatherDensityAt(float height,vec3 q,vec3 regionalPoint,float lod){
  float z=(height-uWeatherLayer.x)/uWeatherLayer.y;
  if(z<=0.||z>=1.)return 0.;
- vec3 q=weatherPoint(p+vec3(0.,observerHeight+height*2.,0.))/14.+uWeatherOffset;
  vec4 n=textureLod(uWeatherNoise,q,lod);
  // Eroded cellular detail sculpts sub-kilometre billows in the cloud skin.
  // Integer domain frequency retains seamless wind wrapping in the cache.
  float shape=dot(n,vec4(.55,.27,.12,.06));
- float regional=weatherRegional(p,observerHeight);
+ float regional=textureLod(uWeatherNoise,regionalPoint,1.).r;
  float cover=clamp(uWeatherKind.x+(regional-.5)*.6,0.,1.);
  float threshold=mix(.79,.26,cover);
  // Erosion only removes density. Skip its lookup when neither the body nor
@@ -78,6 +77,12 @@ float weatherDensity(vec3 p,float observerHeight,float lod){
  float anvil=smoothstep(.72,.87,z)*(1.-smoothstep(.92,1.,z))*
              smoothstep(threshold-.12,threshold+.04,n.r)*weatherStorm;
  return max(body,anvil*.65)*(6.+8.*weatherStorm+uWeatherKind.z);
+}
+float weatherDensity(vec3 p,float observerHeight,float lod){
+ float height=weatherHeight(p,observerHeight);
+ vec3 q=weatherPoint(p+vec3(0.,observerHeight+height*2.,0.))/14.+uWeatherOffset;
+ vec3 region=weatherPoint(p+vec3(0.,observerHeight,0.))/384.+uWeatherRegionalOffset;
+ return weatherDensityAt(height,q,region,lod);
 }
 float weatherCirrus(vec3 p){
  vec3 q=weatherPoint(p+vec3(0.,uObserverHeight,0.))/96.*vec3(1.,3.5,.7)+uWeatherCirrusOffset;
