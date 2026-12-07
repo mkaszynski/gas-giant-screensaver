@@ -85,9 +85,11 @@ uncached fallback and visible manual meteors. Separate controls perturb only
 certified columns, force an unsafe always-empty predicate, and reject shader
 compilation. Those checks must exercise the optimization and detect errors.
 
-The portable image gate permits at most one display code per channel with mean
-error below 0.001; timing and Intel byte-equality results are recorded after the
-final build. Full native rendering, browser, Nix and memory matrices run in CI.
+The full native build and all 78 CTest cases pass. All 57 moving comparisons and
+the three unsupported-shader fallback frames are byte-identical on Intel; both
+negative controls and the visible-meteor check pass. The portable image gate
+permits at most one display code per channel with mean error below 0.001.
+Full native rendering, browser, Nix and memory matrices run in CI.
 Local tests are sequential, surfaceless and run inside the unchanged resource
 envelope, with inherited desktop display variables removed.
 
@@ -104,6 +106,19 @@ weather 1790900000:
 | Sky cache and certificate | 0.934 | 1.443 | 0.931 |
 
 The combined cloud/cache work fell by about 2.9 ms. These prototype timings
-motivated integration; the final synchronized application benchmark remains
-required. Neither these results nor this change establishes the ongoing 30 fps
-goal across demanding scenes.
+motivated integration. The final synchronized application uses the same native
+executable with the disable override selecting the reference, 150 frames per
+run with the first 30 discarded, in before/after/after/before order:
+
+| Median ms | Before 1 | After 1 | After 2 | Before 2 |
+|---|---:|---:|---:|---:|
+| Complete rendering | 47.947 | 45.120 | 45.029 | 47.913 |
+| GPU timer | 46.693 | 43.827 | 43.711 | 46.535 |
+| CPU submission | 0.771 | 0.801 | 0.785 | 0.793 |
+
+Median GPU frequency is the configured maximum of 1200 MHz in all four runs.
+Elapsed steady-frame rates, including work outside the render timer, are
+20.79 / 22.05 / 22.07 / 20.66 fps. Thus the gain is repeatable, but neither
+these results nor this change establishes the ongoing 30 fps goal across
+demanding scenes. These are single-view headless measurements, not a minimum
+presentation-rate guarantee.
