@@ -12,7 +12,7 @@ Tone mapping, display gamma, dithering and the solar halo share their GLSL sourc
 
 ## Validation
 
-`weather-fusion-tests` compares 30 moving frames across six weather presets, day/night, different routes, odd/even dimensions, cached/uncached columns and manual meteors. It checks an unknown-storage fallback and a negative control that perturbs only the fused shader. A nearest-even target simulation additionally exercises that policy and its own negative control on drivers whose actual target conversion truncates. The meteor case must visibly differ from a capture without meteors.
+`weather-fusion-tests` compares 30 moving frames across six weather presets, day/night, different routes, odd/even dimensions, cached/uncached columns and manual meteors. It checks an unknown-storage fallback and a negative control that perturbs only the fused shader. A nearest-even target simulation additionally exercises that policy and its own negative control on drivers whose actual target conversion truncates. The meteor case must visibly differ from a capture without meteors. The nearest-mode fixture explicitly rejects a truncation specialization; its final image uses the same one-display-code bound as the ordinary comparisons to allow software-compiler roundoff.
 
 All local graphics run sequentially on surfaceless EGL after removing desktop display variables, inside the unchanged resource envelope. Full native graphics, browser, memory and Nix integration gates run in CI. The optimization does not establish achievement of the ongoing 30 fps goal; controlled timing results are recorded below after measurement.
 

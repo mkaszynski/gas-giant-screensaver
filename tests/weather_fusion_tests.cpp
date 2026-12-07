@@ -82,6 +82,14 @@ struct Fixture {
           require(at != std::string::npos, "Nearest target anchor");
           source.insert(at, "color=nearestWeather(color);skyWeather="
                             "nearestWeather(skyWeather);\n");
+          // A simulated nearest target must select the nearest fused program.
+          // A wrong mode fails compilation, then the existing fused-only
+          // negative control detects the fallback instead of passing vacuously.
+          source.insert(
+              source.find('\n') + 1,
+              "#if defined(OBSERVATORY_FUSED_WEATHER) && "
+              "defined(OBSERVATORY_HALF_TRUNCATE)\n"
+              "#error nearest fixture selected truncating storage\n#endif\n");
         }
         std::ofstream(file) << source;
       }
@@ -166,8 +174,26 @@ int main() {
         nearestPerturbed(Flavor::NearestPerturbed);
     const auto nearestReference =
         capture(nearest.path.string(), cases[1], false);
-    require(nearestReference == capture(nearest.path.string(), cases[1], true),
-            "Nearest storage policy must preserve the target conversion");
+    const auto nearestCandidate =
+        capture(nearest.path.string(), cases[1], true);
+    for (size_t frame = 0; frame < nearestReference.size(); ++frame) {
+      int peak = 0;
+      unsigned long long error = 0;
+      for (size_t channel = 0; channel < nearestReference[frame].size();
+           ++channel) {
+        const int difference = std::abs(int(nearestReference[frame][channel]) -
+                                        int(nearestCandidate[frame][channel]));
+        peak = std::max(peak, difference);
+        error += difference;
+      }
+      const double mean = double(error) / nearestReference[frame].size();
+      std::cout << "Nearest storage image difference: peak " << peak
+                << ", mean " << mean << '\n';
+      // Use the same display-code bound as the ordinary image comparisons:
+      // software compiler reassociation may round a few final colors apart.
+      require(peak <= 1 && mean < .001,
+              "Nearest storage policy must preserve the target conversion");
+    }
     require(nearestReference !=
                 capture(nearestPerturbed.path.string(), cases[1], true),
             "Nearest policy comparison must exercise the fused shader");
