@@ -14,7 +14,7 @@ vec3 skyFloor(vec3 d){
  return floorLight/uDarkGain;
 }
 vec3 sky(vec3 d){
-#ifdef OBSERVATORY_WEATHER_COMPUTE
+#if defined(OBSERVATORY_WEATHER_COMPUTE) || defined(OBSERVATORY_WEATHER_EXPLICIT_ATMOSPHERE)
  return textureLod(uSky,skyUV(d),0.).rgb+skyFloor(d);
 #else
  return texture(uSky,skyUV(d)).rgb+skyFloor(d);

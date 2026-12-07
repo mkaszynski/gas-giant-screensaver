@@ -7,7 +7,6 @@ uniform highp sampler2D uScene,uSurface;
 uniform bool uMovingSurface;
 uniform float uSurfaceFraction;
 
-uniform float uOpacity;
 uniform float uSceneScale;
 #include "clouds.glsl"
 uniform highp sampler2D uWeather,uSkyWeather;
@@ -27,13 +26,8 @@ vec3 applyWeather(vec3 L){
 vec3 sceneColor(vec2 p){return texture(uScene,p).rgb/uSceneScale;}
 // Wrap stationary spatial coordinates before adding small wind offsets.
 // Adding wind to a large grazing ray coordinate discards subframe precision.
-vec3 tonemap(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+#include "display_color.glsl"
 #include "terrain.glsl"
-vec4 displayColor(vec3 L){
- vec3 mapped=pow(tonemap(L*uExposure),vec3(1./2.2));
- float dither=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;
- return vec4((mapped+dither)*uOpacity,uOpacity);
-}
 void main(){
  vec4 surface=vec4(0.);
  bool weatherApplied=false;
@@ -58,8 +52,7 @@ void main(){
  if(!uMovingSurface&&sunZ>0.)solarVisibility*=1.-terrainSample(uSun).a;
  vec3 sunCloudPoint=uSun*sphere(vec3(0,Rg+uObserverHeight,0),uSun,Rg+8.).y;
  if(!uWeatherEnabled)solarVisibility*=1.-cloudDensity(sunCloudPoint,uSun.y);
- float sunAngle=acos(clamp(dot(d,uSun),-1.,1.));
- float halo=.42*exp(-.5*pow(sunAngle/.006,2.))+.035*exp(-.5*pow(sunAngle/.024,2.));
+ float halo=solarHalo(d);
  L+=transmission(uTrans,uObserverHeight,uSun.y)*halo*solarVisibility;
  // Terrain coverage is premultiplied before mips, with no thresholding.
  if(uMovingSurface){

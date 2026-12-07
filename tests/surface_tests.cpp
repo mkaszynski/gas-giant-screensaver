@@ -364,7 +364,7 @@ int main() {
                       a.indexCount == b.indexCount &&
                       a.waterFirstIndex == b.waterFirstIndex &&
                       a.waterIndexCount == b.waterIndexCount &&
-                      a.deepWater == b.deepWater,
+                      a.deepWater == b.deepWater && a.pureLand == b.pureLand,
                   "storage reuse preserves culling and water bounds");
         }
       };
@@ -427,6 +427,9 @@ int main() {
       for (uint32_t i = box.firstIndex; i < box.firstIndex + box.indexCount;
            ++i) {
         const auto &v = mesh.vertices.at(mesh.indices.at(i));
+        if (box.pureLand)
+          require(v.ground >= 1.f,
+                  "land specialization requires every indexed vertex above the blend");
         require(v.x >= box.minimum.x && v.x <= box.maximum.x &&
                     v.y >= box.minimum.y && v.y <= box.maximum.y &&
                     v.z >= box.minimum.z && v.z <= box.maximum.z,
@@ -443,6 +446,33 @@ int main() {
     nowhere[0] = {{0, 0, 0}, -1.};
     require(surfaceDrawRanges(mesh, nowhere).empty(),
             "empty frustum draws no terrain");
+    {
+      SurfaceMesh grouped;
+      SurfaceMesh::Bounds block{{0, 0, 0}, {1, 1, 1}};
+      block.deepWater = false;
+      block.pureLand = true;
+      block.indexCount = 3;
+      grouped.bounds.push_back(block);
+      block.firstIndex = 3;
+      block.pureLand = false;
+      grouped.bounds.push_back(block);
+      block.firstIndex = 6;
+      grouped.bounds.push_back(block);
+      const auto selected = surfaceDrawRanges(grouped, {}, true);
+      require(selected.size() == 2 && selected[0].pureLand &&
+                  selected[0].indexCount == 3 && !selected[1].pureLand &&
+                  selected[1].indexCount == 6,
+              "land shaders separate from shore ranges, preserving index order");
+      const auto shadow = surfaceDrawRanges(grouped, {}, false);
+      require(shadow.size() == 1 && shadow[0].indexCount == 9 &&
+                  !shadow[0].pureLand,
+              "shadow grouping remains independent of material specialization");
+      grouped.hasWater = true;
+      const auto coast = surfaceDrawRanges(grouped, {}, true);
+      require(coast.size() == 1 && coast[0].indexCount == 9 &&
+                  !coast[0].pureLand,
+              "mixed coasts retain their original general shader grouping");
+    }
     int detailRings = 0;
     for (int row = 1; row < surfaceRadialSamples; ++row) {
       const auto &v = mesh.vertices[row * surfaceAngularSamples];

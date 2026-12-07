@@ -401,7 +401,7 @@ int main() {
                           "vec3 sceneColor(vec2 p){return "
                           "texture(uScene,p).rgb/uSceneScale;}",
                           "vec3 sceneColor(vec2 p){return vec3(15.);}");
-        precision.replace("post.frag", "tonemap(L*uExposure)",
+        precision.replace("display_color.glsl", "tonemap(L*uExposure)",
                           "tonemap(L*12.)");
         Fixture opacity;
         opacity.copyShaders(precision);
@@ -667,10 +667,10 @@ int main() {
                      "L+=transmission(uTrans,uObserverHeight,uSun.y)*halo*"
                      "solarVisibility;",
                      "");
-        edge.replace("post.frag",
+        edge.replace("display_color.glsl",
                      "vec3 mapped=pow(tonemap(L*uExposure),vec3(1./2.2));",
                      "vec3 mapped=L;");
-        edge.replace("post.frag",
+        edge.replace("display_color.glsl",
                      "return vec4((mapped+dither)*uOpacity,uOpacity);",
                      "return vec4(mapped,1.);");
         edge.append("post.frag", "color.g=surface.a;\n");

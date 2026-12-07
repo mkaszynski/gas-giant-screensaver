@@ -43,16 +43,21 @@ vec2 weatherShell(vec3 origin,vec3 direction,float height,float observerHeight){
 float weatherRegional(vec3 p,float observerHeight){
  return textureLod(uWeatherNoise,weatherPoint(p+vec3(0.,observerHeight,0.))/384.+uWeatherRegionalOffset,1.).r;
 }
-float weatherDensity(vec3 p,float observerHeight,float lod){
- float height=weatherHeight(p,observerHeight);
+// The primary and detailed noise samples use mip zero below this footprint.
+// The far solar probe adds one LOD, and its detail sample adds another two:
+// lambda <= 1/8 therefore selects mip zero in every density lookup.
+float weatherDensityLod(float footprint){
+ float lambda=footprint*(64./14.);
+ if(lambda<=.125)return -3.;
+ return min(log2(lambda),3.);
+}
+// One density field for both world-space probes and prepared view-ray probes.
+float weatherDensitySampled(float height,vec3 q,vec4 n,float regional,float lod){
  float z=(height-uWeatherLayer.x)/uWeatherLayer.y;
  if(z<=0.||z>=1.)return 0.;
- vec3 q=weatherPoint(p+vec3(0.,observerHeight+height*2.,0.))/14.+uWeatherOffset;
- vec4 n=textureLod(uWeatherNoise,q,lod);
  // Eroded cellular detail sculpts sub-kilometre billows in the cloud skin.
  // Integer domain frequency retains seamless wind wrapping in the cache.
  float shape=dot(n,vec4(.55,.27,.12,.06));
- float regional=weatherRegional(p,observerHeight);
  float cover=clamp(uWeatherKind.x+(regional-.5)*.6,0.,1.);
  float threshold=mix(.79,.26,cover);
  // Erosion only removes density. Skip its lookup when neither the body nor
@@ -70,6 +75,19 @@ float weatherDensity(vec3 p,float observerHeight,float lod){
  float anvil=smoothstep(.72,.87,z)*(1.-smoothstep(.92,1.,z))*
              smoothstep(threshold-.12,threshold+.04,n.r)*weatherStorm;
  return max(body,anvil*.65)*(6.+8.*weatherStorm+uWeatherKind.z);
+}
+float weatherDensityAt(float height,vec3 q,vec3 regionalPoint,float lod){
+ float z=(height-uWeatherLayer.x)/uWeatherLayer.y;
+ if(z<=0.||z>=1.)return 0.;
+ vec4 n=textureLod(uWeatherNoise,q,lod);
+ float regional=textureLod(uWeatherNoise,regionalPoint,1.).r;
+ return weatherDensitySampled(height,q,n,regional,lod);
+}
+float weatherDensity(vec3 p,float observerHeight,float lod){
+ float height=weatherHeight(p,observerHeight);
+ vec3 q=weatherPoint(p+vec3(0.,observerHeight+height*2.,0.))/14.+uWeatherOffset;
+ vec3 region=weatherPoint(p+vec3(0.,observerHeight,0.))/384.+uWeatherRegionalOffset;
+ return weatherDensityAt(height,q,region,lod);
 }
 float weatherCirrus(vec3 p){
  vec3 q=weatherPoint(p+vec3(0.,uObserverHeight,0.))/96.*vec3(1.,3.5,.7)+uWeatherCirrusOffset;

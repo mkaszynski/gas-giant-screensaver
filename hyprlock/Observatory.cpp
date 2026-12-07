@@ -64,7 +64,12 @@ bool CObservatory::draw(const SRenderData &data) {
       if (!renderer) {
         renderer = std::make_unique<observatory::Renderer>(
             observatory::Renderer::defaultDataDirectory(),
-            observatory::StarfieldOptions{}, observatory::SurfaceOptions{true});
+            observatory::StarfieldOptions{}, [] {
+              observatory::SurfaceOptions options{true};
+              options.weatherComposite = true;
+              options.weatherEmptyCache = true;
+              return options;
+            }());
         controls =
             std::make_unique<observatory::DebugOverlay>(time, day, false);
         auto quality = observatory::GraphicsSettings{};
@@ -101,7 +106,13 @@ bool CObservatory::draw(const SRenderData &data) {
         renderer.reset();
         renderer = std::make_unique<observatory::Renderer>(
             observatory::Renderer::defaultDataDirectory(),
-            observatory::StarfieldOptions{}, observatory::SurfaceOptions{true},
+            observatory::StarfieldOptions{},
+            [] {
+              observatory::SurfaceOptions options{true};
+              options.weatherComposite = true;
+              options.weatherEmptyCache = true;
+              return options;
+            }(),
             controls->menu.graphics.applied);
         qualityRevision = controls->menu.graphics.revision;
         fps = controls->menu.graphics.applied.fps;

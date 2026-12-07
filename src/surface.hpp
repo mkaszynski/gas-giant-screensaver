@@ -22,6 +22,10 @@ struct SurfaceOptions {
   bool atmosphericOptics = true;
   bool whitecaps = true;
   bool weatherComputeAuto = true;
+  // Native hosts opt in; reference renderers keep their separate post pass.
+  bool weatherComposite = false;
+  // Native hosts opt in to exact empty-cloud certificates over terrain.
+  bool weatherEmptyCache = false;
 };
 struct TravelLocation {
   double latitude, longitude;
@@ -82,6 +86,7 @@ struct SurfaceMesh {
     uint32_t firstIndex = 0, indexCount = 0;
     uint32_t waterFirstIndex = 0, waterIndexCount = 0;
     bool deepWater = true;
+    bool pureLand = false;
   };
   TravelLocation center{};
   bool hasLand = false, hasWater = false, pureLand = false;
@@ -108,6 +113,7 @@ struct SurfacePlane {
 struct SurfaceDrawRange {
   uint32_t firstIndex, indexCount;
   bool water = false;
+  bool pureLand = false;
 };
 std::vector<SurfaceDrawRange>
 surfaceDrawRanges(const SurfaceMesh &, const std::array<SurfacePlane, 6> &,

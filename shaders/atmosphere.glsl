@@ -12,9 +12,9 @@ void medium(float h,out vec3 scattering,out vec3 extinction,out vec3 rayleigh,ou
  extinction=rayleigh+mie*1.11+betaO*max(0.,1.-abs(h-25.)/15.);
 }
 vec3 transmission(highp sampler2D lut,float h,float mu){
- // These render targets have one mip level. Compute has no implicit
- // derivatives; level zero preserves the fragment path's filtering.
-#ifdef OBSERVATORY_WEATHER_COMPUTE
+ // These render targets have one mip level. Compute and guarded weather
+ // lookups cannot rely on implicit derivatives; level zero keeps filtering.
+#if defined(OBSERVATORY_WEATHER_COMPUTE) || defined(OBSERVATORY_WEATHER_EXPLICIT_ATMOSPHERE)
  return textureLod(lut,vec2(mu*.5+.5,clamp(h/100.,0.,1.)),0.).rgb;
 #else
  return texture(lut,vec2(mu*.5+.5,clamp(h/100.,0.,1.))).rgb;
