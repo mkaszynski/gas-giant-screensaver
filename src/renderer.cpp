@@ -200,6 +200,11 @@ GLuint Renderer::program(const std::string &fragment, const std::string &vertex,
   auto fragmentSource = shader(fragment);
   if (!defines.empty())
     fragmentSource.insert(fragmentSource.find('\n') + 1, std::string(defines));
+#ifndef __EMSCRIPTEN__
+  if (fragment == "weather.frag")
+    fragmentSource.insert(fragmentSource.find('\n') + 1,
+                          "#define OBSERVATORY_NATIVE_GAUSSIAN_QUADRATURE\n");
+#endif
   // Weather is a construction-time option. Remove its unreachable branches
   // from the large composite shader instead of retaining a uniform branch.
   if (fragment == "post.frag")

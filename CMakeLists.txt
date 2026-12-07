@@ -265,6 +265,8 @@ add_test(NAME cli-weather-compute COMMAND gas-giant-screensaver --weather-comput
 add_test(NAME cli-no-weather-compute COMMAND gas-giant-screensaver --no-weather-compute --help)
 add_executable(weather-render-tests tests/weather_render_tests.cpp)
 target_link_libraries(weather-render-tests PRIVATE observatory PkgConfig::GLFW)
+add_executable(weather-quadrature-tests tests/weather_quadrature_tests.cpp)
+target_link_libraries(weather-quadrature-tests PRIVATE observatory PkgConfig::EGL)
 add_executable(weather-lod-tests tests/weather_lod_tests.cpp)
 target_link_libraries(weather-lod-tests PRIVATE observatory PkgConfig::EGL)
 add_executable(weather-sampling-tests tests/weather_sampling_tests.cpp)
