@@ -10,7 +10,11 @@ bool weatherNeedsSkyOutput=false;
 #else
 in vec2 uv;
 layout(location=0)out vec4 color;
+#ifdef OBSERVATORY_FUSED_WEATHER
+vec4 skyWeather;
+#else
 layout(location=1)out vec4 skyWeather;
+#endif
 #endif
 uniform highp sampler2D uSurface;
 #include "atmosphere.glsl"
@@ -266,6 +270,9 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  return vec4(min(L*uSceneScale,vec3(60000.)),T);
 }
 
+#ifdef OBSERVATORY_FUSED_WEATHER
+#include "weather_composite.glsl"
+#endif
 void main(){
  vec3 d=weatherRay(uv);
  float coverage=0.;
@@ -282,4 +289,7 @@ void main(){
  // original MSAA coverage, so opaque land cannot erase the cloudy sky beside it.
  skyWeather=vec4(0.,0.,0.,1.);
  if(edge&&!uWeatherSkyPass)skyWeather=integrateWeather(d,100.,false);
+#ifdef OBSERVATORY_FUSED_WEATHER
+ color=weatherDisplay(color,skyWeather);
+#endif
 }

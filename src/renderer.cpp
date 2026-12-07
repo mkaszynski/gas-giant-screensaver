@@ -1,12 +1,13 @@
 #include "renderer.hpp"
-#include "optics.hpp"
+#include "half_storage.hpp"
 #include "native_render_policy.hpp"
 #include "ocean_foam.hpp"
+#include "optics.hpp"
 #include "projection.hpp"
 #include "sky_catalog.hpp"
 #include "sky_texture.hpp"
-#include "weather_dispatch.hpp"
 #include "texture_quality.hpp"
+#include "weather_dispatch.hpp"
 #include <GLES2/gl2ext.h>
 #ifndef __EMSCRIPTEN__
 #include <GLES3/gl31.h>
@@ -564,6 +565,49 @@ bool Renderer::needsFloatingWeatherNoise() {
   glDeleteTextures(1, &output);
   return error > 40;
 }
+int Renderer::weatherHalfStorage() {
+  const GLState state;
+  // Readback must not inherit host offsets or a pixel-pack buffer.
+  constexpr GLenum names[]{GL_PIXEL_PACK_BUFFER_BINDING, GL_PACK_ALIGNMENT,
+                           GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS,
+                           GL_PACK_SKIP_PIXELS};
+  GLint saved[5]{};
+  for (int i = 0; i < 5; ++i)
+    glGetIntegerv(names[i], &saved[i]);
+  GLint texture = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+  Target probe;
+  int result = -1;
+  try {
+    target(probe, 2, 1, false, false, GL_RGBA16F, true);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, 2, 1);
+    const auto shader = program("weather-half-probe.frag");
+    glUseProgram(shader);
+    glUniform4fv(uniformLocation(shader, "uProbeValues"), 2,
+                 halfStorageInputs.data());
+    quad(shader);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    for (int i = 2; i < 5; ++i)
+      glPixelStorei(names[i], 0);
+    std::array<float, 8> stored{};
+    glReadPixels(0, 0, 2, 1, GL_RGBA, GL_FLOAT, stored.data());
+    if (glGetError() == GL_NO_ERROR)
+      result = classifyHalfStorage(stored);
+  } catch (const std::exception &error) {
+    std::cerr << "Half storage probe unavailable; using separate display pass: "
+              << error.what() << '\n';
+  }
+  release(probe);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, saved[0]);
+  for (int i = 1; i < 5; ++i)
+    glPixelStorei(names[i], saved[i]);
+  return result;
+}
 Renderer::Renderer(std::string dir, StarfieldOptions options,
                    SurfaceOptions travel,
                    std::optional<GraphicsSettings> quality)
@@ -715,6 +759,35 @@ Renderer::Renderer(std::string dir, StarfieldOptions options,
                     << error.what() << '\n';
         }
       }
+#ifndef __EMSCRIPTEN__
+      if (surfaceOptions.weatherComposite && !weatherComputeProgram &&
+          !std::getenv("OBSERVATORY_DISABLE_FUSED_WEATHER")) {
+        const int storage = weatherHalfStorage();
+        if (storage >= 0) {
+          const std::string defines =
+              "#define OBSERVATORY_WEATHER_PIXEL_ONLY\n"
+              "#define OBSERVATORY_FUSED_WEATHER\n" +
+              std::string(storage ? "#define OBSERVATORY_HALF_TRUNCATE\n" : "");
+          try {
+            const auto general =
+                program("weather.frag", "fullscreen.vert", 0, defines);
+            const auto calm =
+                program("weather.frag", "fullscreen.vert", 0,
+                        defines + "#define OBSERVATORY_WEATHER_CALM\n");
+            const auto clear =
+                program("weather.frag", "fullscreen.vert", 0,
+                        defines + "#define OBSERVATORY_WEATHER_NO_VOLUME\n");
+            weatherFusedProgram = general;
+            weatherFusedCalmProgram = calm;
+            weatherFusedClearProgram = clear;
+          } catch (const std::exception &error) {
+            std::cerr
+                << "Fused weather unavailable; using separate display pass: "
+                << error.what() << '\n';
+          }
+        }
+      }
+#endif
       weatherLightProgram = program("weather-light.frag");
       weatherRainProgram = program("weather-rain.frag");
       target(rainDensityCache, 512, 512, false, false, GL_R16F, true);
@@ -1315,6 +1388,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
     WEATHER_PROFILE_STAGE(4);
   }
   WEATHER_PROFILE_STAGE(5);
+  bool weatherComposited = false;
   if (weatherProgram) {
     // Cache broad solar attenuation in a small geographic volume. Fine view
     // extinction stays at display resolution; repeated up-sun probes do not.
@@ -1360,6 +1434,7 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
     auto prepareWeather = [&](GLuint p) {
       common(p, s, w, h);
       weatherUniforms(p, s);
+      scalar(p, "uOpacity", opacity);
       bind(p, 10, "uAtmosphericOptics", opticsPhaseTexture);
       bind(p, 3, "uWeatherRainCache", rainDensityCache.texture);
       integer(p, "uAtmosphericOpticsEnabled", surfaceOptions.atmosphericOptics);
@@ -1446,9 +1521,23 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
       }
 #endif
     } else {
-      const GLuint pixelFragment = specializingFragmentCalm()
-                                       ? weatherCalmFragmentProgram
-                                       : weatherProgram;
+      weatherComposited = weatherFusedProgram && weather.width == w &&
+                          weather.height == h && meteorVertices.empty();
+      if (weatherComposited) {
+        if (graphics)
+          target(composite, w, h, false, false, GL_RGBA8, true);
+        glBindFramebuffer(GL_FRAMEBUFFER,
+                          graphics ? composite.framebuffer : state.framebuffer);
+      }
+      const GLuint pixelFragment =
+          weatherComposited
+              ? (weatherState.calm() ? weatherFusedCalmProgram
+                                     : weatherFusedProgram)
+              : (specializingFragmentCalm() ? weatherCalmFragmentProgram
+                                            : weatherProgram);
+      const GLuint clearFragment = weatherComposited
+                                       ? weatherFusedClearProgram
+                                       : weatherClearFragmentProgram;
       // Every optional program owns its uniforms; even a fallback sky draw
       // cannot supply the final pass's setup implicitly.
       prepareWeather(pixelFragment);
@@ -1463,10 +1552,10 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
           glScissor(0, endClear, weather.width, firstClear - endClear);
           quad(pixelFragment);
         }
-        prepareWeather(weatherClearFragmentProgram);
+        prepareWeather(clearFragment);
         glScissor(0, endClear ? 0 : firstClear, weather.width,
                   endClear ? endClear : weather.height - firstClear);
-        quad(weatherClearFragmentProgram);
+        quad(clearFragment);
         glDisable(GL_SCISSOR_TEST);
         weatherClearRows = endClear + weather.height - firstClear;
       } else {
@@ -1478,33 +1567,36 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
   WEATHER_PROFILE_STAGE(8);
   // Composite depth/coverage/cloud texels at the scene's pixel centres. Only
   // the finished display color is enlarged for the host framebuffer/UI.
-  if (graphics)
-    target(composite, w, h, false, false, GL_RGBA8, true);
-  glBindFramebuffer(GL_FRAMEBUFFER,
-                    graphics ? composite.framebuffer : state.framebuffer);
-  glViewport(0, 0, w, h);
-  common(postProgram, s, w, h);
-  integer(postProgram, "uMovingSurface", bool(surface));
-  scalar(postProgram, "uSurfaceFraction",
-         surface ? surface->coverageFraction() : 1.);
-  bind(postProgram, 9, "uSurface", surfaceTexture ? surfaceTexture : mountains);
-  cloudUniforms(postProgram, s, seconds);
-  bind(postProgram, 10, "uWeather",
-       weather.texture ? weather.texture : mountains);
-  bind(postProgram, 11, "uSkyWeather",
-       weather.skyTexture ? weather.skyTexture : mountains);
-  bind(postProgram, 2, "uScene", scene.texture);
-  bind(postProgram, 3, "uMountains", mountains);
-  bind(postProgram, 4, "uNoise", noise);
-  bind(postProgram, 5, "uTerrainNormal", terrainNormal);
-  bind(postProgram, 6, "uTerrainGeometry", terrainGeometry);
-  bind(postProgram, 7, "uHorizonA", horizonA);
-  bind(postProgram, 8, "uHorizonB", horizonB);
-  glUniform2f(uniformLocation(postProgram, "uWaterOffset"),
-              std::remainder(seconds * .496, 2 * pi),
-              std::remainder(seconds * .157, 2 * pi));
-  scalar(postProgram, "uOpacity", opacity);
-  quad(postProgram);
+  if (!weatherComposited) {
+    if (graphics)
+      target(composite, w, h, false, false, GL_RGBA8, true);
+    glBindFramebuffer(GL_FRAMEBUFFER,
+                      graphics ? composite.framebuffer : state.framebuffer);
+    glViewport(0, 0, w, h);
+    common(postProgram, s, w, h);
+    integer(postProgram, "uMovingSurface", bool(surface));
+    scalar(postProgram, "uSurfaceFraction",
+           surface ? surface->coverageFraction() : 1.);
+    bind(postProgram, 9, "uSurface",
+         surfaceTexture ? surfaceTexture : mountains);
+    cloudUniforms(postProgram, s, seconds);
+    bind(postProgram, 10, "uWeather",
+         weather.texture ? weather.texture : mountains);
+    bind(postProgram, 11, "uSkyWeather",
+         weather.skyTexture ? weather.skyTexture : mountains);
+    bind(postProgram, 2, "uScene", scene.texture);
+    bind(postProgram, 3, "uMountains", mountains);
+    bind(postProgram, 4, "uNoise", noise);
+    bind(postProgram, 5, "uTerrainNormal", terrainNormal);
+    bind(postProgram, 6, "uTerrainGeometry", terrainGeometry);
+    bind(postProgram, 7, "uHorizonA", horizonA);
+    bind(postProgram, 8, "uHorizonB", horizonB);
+    glUniform2f(uniformLocation(postProgram, "uWaterOffset"),
+                std::remainder(seconds * .496, 2 * pi),
+                std::remainder(seconds * .157, 2 * pi));
+    scalar(postProgram, "uOpacity", opacity);
+    quad(postProgram);
+  }
   if (graphics) {
     if (!presentationProgram)
       presentationProgram = program("presentation.frag");

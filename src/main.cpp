@@ -60,6 +60,7 @@ int main(int argc, char **argv) {
            timeStep = 1.0 / 30, lightningBrightness = 5,
            auroraBrightness = 1000, travelTime = -1, travelSpeed = 1;
     SurfaceOptions surface{true};
+    surface.weatherComposite = true;
     bool fullscreen = false, drawRings = true, drawEmissions = true,
          debug = false, headless = false;
     StarfieldOptions starfield;

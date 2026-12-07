@@ -22,6 +22,8 @@ struct SurfaceOptions {
   bool atmosphericOptics = true;
   bool whitecaps = true;
   bool weatherComputeAuto = true;
+  // Native hosts opt in; reference renderers keep their separate post pass.
+  bool weatherComposite = false;
 };
 struct TravelLocation {
   double latitude, longitude;
