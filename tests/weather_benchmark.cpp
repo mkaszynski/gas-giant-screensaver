@@ -78,6 +78,10 @@ int main(int argc, char **argv) {
       SurfaceWorld world(data + "/assets/world/moon.ggworld");
       SurfaceOptions options{true, 0, route};
       options.weatherCache = cache;
+      options.weatherComposite =
+          std::getenv("OBSERVATORY_FUSED_WEATHER") != nullptr;
+      options.weatherEmptyCache =
+          std::getenv("OBSERVATORY_EMPTY_WEATHER") != nullptr;
       options.weatherCompute = compute != 0;
       options.weatherComputeAuto = compute == 2;
       Renderer renderer(data, {}, options);

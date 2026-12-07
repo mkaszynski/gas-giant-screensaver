@@ -1,4 +1,5 @@
 #version 300 es
+#define OBSERVATORY_WEATHER_EXPLICIT_ATMOSPHERE
 precision highp float;
 #ifdef OBSERVATORY_WEATHER_COMPUTE
 vec2 uv;
@@ -9,7 +10,11 @@ bool weatherNeedsSkyOutput=false;
 #else
 in vec2 uv;
 layout(location=0)out vec4 color;
+#ifdef OBSERVATORY_FUSED_WEATHER
+vec4 skyWeather;
+#else
 layout(location=1)out vec4 skyWeather;
+#endif
 #endif
 uniform highp sampler2D uSurface;
 #include "atmosphere.glsl"
@@ -74,9 +79,38 @@ float weatherRainDensity(vec3 column){
 
 // No per-frame dither or stochastic reprojection: bounded, stable quadrature
 // produces clean screenshots and avoids temporal trails on moons and ridges.
+#ifdef OBSERVATORY_NATIVE_PREPARED_RAY
+// The geographic transform is linear. Prepare its ray and height coefficients
+// once per optical column instead of multiplying a matrix at every density tap.
+vec3 densityRayNoise,densityRayRegion,densityNoiseOrigin,densityRegionOrigin,densityHeightFrame;
+float densityCurvature;
+float marchDensity(vec3 direction,float distance,float lod){
+ float height=uObserverHeight+direction.y*distance+densityCurvature*distance*distance;
+ vec3 q=densityNoiseOrigin+densityRayNoise*distance+densityHeightFrame*height;
+ vec3 region=densityRegionOrigin+densityRayRegion*distance;
+ return weatherDensityAt(height,q,region,lod)*(1.-smoothstep(75.,100.,distance));
+}
+
+// Issue independent primary/regional reads for both Gaussian positions before
+// resolving either density. Fine erosion remains conditional and unchanged.
+vec2 marchDensityPair(vec3 direction,vec2 distance,float lod){
+ vec2 height=uObserverHeight+direction.y*distance+densityCurvature*distance*distance;
+ vec3 qa=densityNoiseOrigin+densityRayNoise*distance.x+densityHeightFrame*height.x;
+ vec3 qb=densityNoiseOrigin+densityRayNoise*distance.y+densityHeightFrame*height.y;
+ vec3 ra=densityRegionOrigin+densityRayRegion*distance.x;
+ vec3 rb=densityRegionOrigin+densityRayRegion*distance.y;
+ vec4 na=textureLod(uWeatherNoise,qa,lod),nb=textureLod(uWeatherNoise,qb,lod);
+ float regionA=textureLod(uWeatherNoise,ra,1.).r,regionB=textureLod(uWeatherNoise,rb,1.).r;
+ vec2 density=vec2(weatherDensitySampled(height.x,qa,na,regionA,lod),weatherDensitySampled(height.y,qb,nb,regionB,lod));
+ return density*(1.-smoothstep(75.,100.,distance));
+}
+
+#else
 float marchDensity(vec3 direction,float distance,float lod){
  return weatherDensity(direction*distance,uObserverHeight,lod)*(1.-smoothstep(75.,100.,distance));
 }
+#endif
+
 #ifndef OBSERVATORY_WEATHER_COMPUTE
 #include "weather_quadrature.glsl"
 #endif
@@ -100,7 +134,6 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  // 48 midpoint samples alias the cloud field into horizontal bands.
  float span=max(0.,finish-start),baseStep=span/clamp(span/.15,12.,96.);
  if(uWeatherSkyPass&&span<=0.)return vec4(0.,0.,0.,1.);
- vec3 viewSky=sky(d);
  bool reused=false;
  if(span>0.&&allowSkyCache){
   vec4 cached;
@@ -108,9 +141,18 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
   if(reused){L=cached.rgb/uSceneScale;T=cached.a;}
  }
  if(span>0.&&!reused){
+  vec3 viewSky=sky(d);
   WeatherLighting lightingTerms=weatherLighting(d);
   lightingTerms.ambient+=lightingTerms.planet;
   vec3 dropletPhase=cloudOpticsPhase(d,lightingTerms.forward);
+#ifdef OBSERVATORY_NATIVE_PREPARED_RAY
+  vec3 frameRay=weatherPoint(d);
+  densityRayNoise=frameRay/14.;densityRayRegion=frameRay/384.;
+  densityNoiseOrigin=uWeatherFrame[1]*(uObserverHeight/14.)+uWeatherOffset;
+  densityRegionOrigin=uWeatherFrame[1]*(uObserverHeight/384.)+uWeatherRegionalOffset;
+  densityHeightFrame=uWeatherFrame[1]*(2./14.);
+  densityCurvature=dot(d.xz,d.xz)/(2.*Rg);
+#endif
   float position=start;
   for(int i=0;i<96;++i){
    if(position>=finish)break;
@@ -120,7 +162,7 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
    float distance=position+stepLength*.5;
    vec3 p=d*distance;
    float footprint=max(.001,distance*uTanFov*2./uWeatherResolution.y);
-   float lod=clamp(log2(footprint*(64./14.)),-6.,3.);
+   float lod=weatherDensityLod(footprint);
 #ifdef OBSERVATORY_WEATHER_COMPUTE
    float density;
    // Two-point Gaussian quadrature resolves density between coarse march
@@ -178,12 +220,15 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  if(uWeatherKind.w>.001&&highDistance>0.&&highDistance<end){
   float tau=weatherCirrus(d*highDistance)/max(.2,abs(d.y))*(1.-smoothstep(70.,100.,highDistance));
   float a=1.-exp(-tau);
+  // Zero opacity is an exact identity; avoid unused lighting lookups.
+  if(a>0.){
   WeatherLighting terms=weatherLighting(d);
   vec3 light=weatherLightPrepared(terms,9.5,exp(-.1*vec2(1.,.2)));
   light+=transmission(uTrans,9.5,uSun.y)*terms.sunlit*exp(-.1)*
          (iceOpticsPhase(d,terms.forward)-vec3(terms.forward));
   if(highDistance<start){L=light*a+L*(1.-a);T*=1.-a;}
   else {L+=T*light*a;T*=1.-a;}
+  }
  }
  // A shallow moisture-dependent aerosol/fog bank sits in valleys and above
  // water. Integrate height, including curvature, rather than a screen overlay.
@@ -211,6 +256,9 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  }
  float fogOptical=min(5.,end*.25*(fogColumn*uWeatherLayer.z+rainColumn*uWeatherRain*.025));
  float fogT=exp(-fogOptical);
+ // With unit transmission, the entire foreground composite is an identity.
+ if(fogT==1.)return vec4(min(L*uSceneScale,vec3(60000.)),T);
+ vec3 viewSky=sky(d);
  vec3 fogLight=viewSky+transmission(uTrans,uWeatherLayer.w,uSun.y)*
                 max(0.,uSun.y)*uEclipse*.03+vec3(.97,.98,1.)*uPlanetLight*.15;
  vec3 point=rainColumn>1.e-6?rainMoment/rainColumn:d*(end*.5);
@@ -222,20 +270,33 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
  return vec4(min(L*uSceneScale,vec3(60000.)),T);
 }
 
+#ifdef OBSERVATORY_FUSED_WEATHER
+#include "weather_composite.glsl"
+#endif
 void main(){
  vec3 d=weatherRay(uv);
  float coverage=0.;
  if(uv.y<uSurfaceFraction)coverage=texelFetch(uSurface,ivec2(uv*uResolution),0).a;
  bool edge=coverage>0.&&coverage<1.;
+#ifdef OBSERVATORY_EMPTY_CERTIFICATE_CACHE
+ weatherGroundColumn=coverage>=1.;
+#endif
 #ifdef OBSERVATORY_WEATHER_COMPUTE
  weatherNeedsSkyOutput=edge;
 #endif
  float distance=weatherDepth(uv,d,coverage);
  bool reused=false;
  if(uWeatherSkyPass&&coverage>0.){color=vec4(0.,0.,0.,-1.);reused=true;}
- if(!reused)color=integrateWeather(d,min(100.,distance),!uWeatherSkyPass&&uWeatherCacheEnabled&&coverage==0.);
+ if(!reused)color=integrateWeather(d,min(100.,distance),!uWeatherSkyPass&&uWeatherCacheEnabled&&(coverage==0.
+#ifdef OBSERVATORY_EMPTY_CERTIFICATE_CACHE
+ ||weatherGroundColumn
+#endif
+ ));
  // Only partially covered pixels need both paths. The post pass combines their
  // original MSAA coverage, so opaque land cannot erase the cloudy sky beside it.
  skyWeather=vec4(0.,0.,0.,1.);
  if(edge&&!uWeatherSkyPass)skyWeather=integrateWeather(d,100.,false);
+#ifdef OBSERVATORY_FUSED_WEATHER
+ color=weatherDisplay(color,skyWeather);
+#endif
 }

@@ -34,11 +34,12 @@
       ];
       postPatch = (old.postPatch or "") + ''
         mkdir -p src/observatory
-        cp ${./src}/{renderer,system,emissions,sky_catalog,sky_texture,surface,surface_renderer,optics}.{cpp,hpp} src/observatory/
+        cp ${./src}/{renderer,system,emissions,sky_catalog,sky_texture,surface,surface_renderer,optics,shared_frame}.{cpp,hpp} src/observatory/
         mkdir -p src/observatory/third_party
         cp ${./src}/third_party/bcdec.h src/observatory/third_party/
-        cp ${./src}/{uniform_locations,native_render_policy,graphics_quality,texture_quality,frame_pacing,weather,weather_control,weather_dispatch,debug_timeline,debug_menu,projection,surface_sampling,surface_work}.hpp src/observatory/
+        cp ${./src}/{uniform_locations,native_render_policy,half_storage,graphics_quality,texture_quality,frame_pacing,weather,weather_control,weather_dispatch,debug_timeline,debug_menu,projection,surface_sampling,surface_work}.hpp src/observatory/
         cp ${./src}/ocean_{foam,quantiles}.hpp src/observatory/
+        cp ${./src}/frame_reuse.hpp src/observatory/
         cp ${./src}/debug_overlay.{cpp,hpp} src/observatory/
         cp ${./src}/{meteors,meteor_control}.hpp src/observatory/
         cp ${./src}/meteor_renderer.cpp src/observatory/

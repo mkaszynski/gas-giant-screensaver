@@ -36,6 +36,7 @@ jobs:
         run: python3 tests/test_frame_profile.py
       - name: GPU behavior on Mesa software renderer
         run: |
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/shared-frame-tests
           env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL /tmp/sky-model-tests/bin/python tests/test_headless.py
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/ring-render-tests
@@ -49,6 +50,7 @@ jobs:
           timeout 240s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/surface-render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/debug-render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/quality-render-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/surface-land-block-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/surface-shadow-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/fidelity-render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/water-render-tests
@@ -57,6 +59,13 @@ jobs:
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/water-reuse-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-render-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-specialization-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-lod-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-quadrature-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-ray-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-fusion-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-empty-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-identity-tests
+          env -u DISPLAY -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-paired-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-sampling-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/weather-compute-tests
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/optics-render-tests captures

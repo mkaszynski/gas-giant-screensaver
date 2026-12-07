@@ -1,6 +1,10 @@
 // Same-frame reuse is restricted to sky. Ground, mixed MSAA coverage and bright
 // unresolved sources keep exact optical columns at the display pixel center.
 uniform highp sampler2D uWeatherSkyCache,uWeatherScene;
+#ifdef OBSERVATORY_EMPTY_CERTIFICATE_CACHE
+uniform highp sampler2D uWeatherEmptyCache;
+bool weatherGroundColumn=false;
+#endif
 bool cachedSkyWeather(vec3 direction,out vec4 estimate){
  if(dot(direction,uSun)>.995)return false;
  ivec2 size=textureSize(uWeatherSkyCache,0);
@@ -8,6 +12,13 @@ bool cachedSkyWeather(vec3 direction,out vec4 estimate){
  vec2 q=weatherCachePixel;
 #else
  vec2 q=uv*vec2(size)-.5;
+#endif
+#ifdef OBSERVATORY_EMPTY_CERTIFICATE_CACHE
+ if(weatherGroundColumn){
+  ivec2 dimensions=textureSize(uWeatherEmptyCache,0);
+  if(texelFetch(uWeatherEmptyCache,clamp(ivec2(uv*vec2(dimensions)),ivec2(0),dimensions-1),0).r>.5){estimate=vec4(0.,0.,0.,1.);return true;}
+  return false;
+ }
 #endif
  vec2 f=fract(q);
  ivec2 p=ivec2(floor(q));
