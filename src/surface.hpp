@@ -84,6 +84,7 @@ struct SurfaceMesh {
     uint32_t firstIndex = 0, indexCount = 0;
     uint32_t waterFirstIndex = 0, waterIndexCount = 0;
     bool deepWater = true;
+    bool pureLand = false;
   };
   TravelLocation center{};
   bool hasLand = false, hasWater = false, pureLand = false;
@@ -110,6 +111,7 @@ struct SurfacePlane {
 struct SurfaceDrawRange {
   uint32_t firstIndex, indexCount;
   bool water = false;
+  bool pureLand = false;
 };
 std::vector<SurfaceDrawRange>
 surfaceDrawRanges(const SurfaceMesh &, const std::array<SurfacePlane, 6> &,

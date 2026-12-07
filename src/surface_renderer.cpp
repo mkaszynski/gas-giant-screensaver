@@ -538,6 +538,7 @@ void SurfaceRenderer::draw(const std::array<SurfacePlane, 6> &planes,
   std::array<SurfacePlane, 6> unrestricted{};
   bool waterBuffer = false;
   const GLuint dryProgram = waterLod && mesh.pureLand ? landProgram : program;
+  GLuint activeProgram = dryProgram;
   if (waterLod && dryProgram != program)
     glUseProgram(dryProgram);
   for (auto range : surfaceDrawRanges(
@@ -545,16 +546,22 @@ void SurfaceRenderer::draw(const std::array<SurfacePlane, 6> &planes,
     if (range.water != waterBuffer) {
       glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
                    range.water ? waterIndices : indices);
-      if (waterLod)
-        glUseProgram(range.water ? waterProgram : dryProgram);
       waterBuffer = range.water;
+    }
+    if (waterLod) {
+      const GLuint selected = range.water ? waterProgram
+                              : range.pureLand ? landProgram : dryProgram;
+      if (selected != activeProgram) {
+        glUseProgram(selected);
+        activeProgram = selected;
+      }
     }
     glDrawElements(
         GL_TRIANGLES, range.indexCount, GL_UNSIGNED_INT,
         reinterpret_cast<void *>(size_t(range.firstIndex) * sizeof(uint32_t)));
   }
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
-  if (waterLod && (waterBuffer || dryProgram != program))
+  if (waterLod && activeProgram != program)
     glUseProgram(program);
 }
 void SurfaceRenderer::shadowMap(int slot, int cascade, Vec3 sun, Vec3 eye) {
@@ -989,9 +996,9 @@ GLuint SurfaceRenderer::render(const Scene &s, TravelLocation location, int w,
   };
   if (waterProgram && mesh.hasWater)
     surfaceUniforms(waterProgram);
-  if (landProgram && mesh.pureLand)
+  if (landProgram && mesh.hasLand && !mesh.hasWater)
     surfaceUniforms(landProgram);
-  else
+  if (!landProgram || !mesh.pureLand)
     surfaceUniforms(program);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
   auto meshDirection = [&](Vec3 v) {

@@ -467,10 +467,12 @@ SurfaceMesh buildSurfaceMesh(const SurfaceWorld &world, TravelLocation center,
     for (int i = 0; i < angular;) {
       int columns = i < visible ? 16 : 1;
       SurfaceMesh::Bounds b{{1.e30, 1.e30, 1.e30}, {-1.e30, -1.e30, -1.e30}};
+      b.pureLand = true;
       for (int z = j; z <= std::min(j + 16, radial); ++z)
         for (int x = i; x <= i + columns; ++x) {
           const auto &v = mesh.vertices[z * angular + x % angular];
           b.deepWater &= v.ground <= -64. && v.temperature >= -1.;
+          b.pureLand &= v.ground >= 1.f;
           b.minimum = {std::min(b.minimum.x, double(v.x)),
                        std::min(b.minimum.y, double(v.y)),
                        std::min(b.minimum.z, double(v.z))};
@@ -579,13 +581,18 @@ surfaceDrawRanges(const SurfaceMesh &mesh,
     if (outside)
       continue;
     const bool water = waterLod && box.deepWater;
+    // Actual coasts retain their original draw grouping and shoreline path.
+    // Without water, a few low-height vertices can still prevent the global
+    // land specialization even though most blocks are safely above its mask.
+    const bool pureLand = waterLod && !mesh.hasWater && !water && box.pureLand;
     uint32_t first = water ? box.waterFirstIndex : box.firstIndex,
              count = water ? box.waterIndexCount : box.indexCount;
     if (!ranges.empty() && ranges.back().water == water &&
+        ranges.back().pureLand == pureLand &&
         ranges.back().firstIndex + ranges.back().indexCount == first)
       ranges.back().indexCount += count;
     else
-      ranges.push_back({first, count, water});
+      ranges.push_back({first, count, water, pureLand});
   }
   return ranges;
 }
