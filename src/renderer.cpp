@@ -204,7 +204,8 @@ GLuint Renderer::program(const std::string &fragment, const std::string &vertex,
   if (fragment == "weather.frag")
     fragmentSource.insert(fragmentSource.find('\n') + 1,
                           "#define OBSERVATORY_NATIVE_GAUSSIAN_QUADRATURE\n"
-                          "#define OBSERVATORY_NATIVE_PREPARED_RAY\n");
+                          "#define OBSERVATORY_NATIVE_PREPARED_RAY\n"
+                          "#define OBSERVATORY_NATIVE_PAIRED_DENSITY\n");
 #endif
   // Weather is a construction-time option. Remove its unreachable branches
   // from the large composite shader instead of retaining a uniform branch.

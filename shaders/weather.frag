@@ -86,6 +86,20 @@ float marchDensity(vec3 direction,float distance,float lod){
  return weatherDensityAt(height,q,region,lod)*(1.-smoothstep(75.,100.,distance));
 }
 
+// Issue independent primary/regional reads for both Gaussian positions before
+// resolving either density. Fine erosion remains conditional and unchanged.
+vec2 marchDensityPair(vec3 direction,vec2 distance,float lod){
+ vec2 height=uObserverHeight+direction.y*distance+densityCurvature*distance*distance;
+ vec3 qa=densityNoiseOrigin+densityRayNoise*distance.x+densityHeightFrame*height.x;
+ vec3 qb=densityNoiseOrigin+densityRayNoise*distance.y+densityHeightFrame*height.y;
+ vec3 ra=densityRegionOrigin+densityRayRegion*distance.x;
+ vec3 rb=densityRegionOrigin+densityRayRegion*distance.y;
+ vec4 na=textureLod(uWeatherNoise,qa,lod),nb=textureLod(uWeatherNoise,qb,lod);
+ float regionA=textureLod(uWeatherNoise,ra,1.).r,regionB=textureLod(uWeatherNoise,rb,1.).r;
+ vec2 density=vec2(weatherDensitySampled(height.x,qa,na,regionA,lod),weatherDensitySampled(height.y,qb,nb,regionB,lod));
+ return density*(1.-smoothstep(75.,100.,distance));
+}
+
 #else
 float marchDensity(vec3 direction,float distance,float lod){
  return weatherDensity(direction*distance,uObserverHeight,lod)*(1.-smoothstep(75.,100.,distance));
