@@ -43,6 +43,14 @@ vec2 weatherShell(vec3 origin,vec3 direction,float height,float observerHeight){
 float weatherRegional(vec3 p,float observerHeight){
  return textureLod(uWeatherNoise,weatherPoint(p+vec3(0.,observerHeight,0.))/384.+uWeatherRegionalOffset,1.).r;
 }
+// The primary and detailed noise samples use mip zero below this footprint.
+// The far solar probe adds one LOD, and its detail sample adds another two:
+// lambda <= 1/8 therefore selects mip zero in every density lookup.
+float weatherDensityLod(float footprint){
+ float lambda=footprint*(64./14.);
+ if(lambda<=.125)return -3.;
+ return min(log2(lambda),3.);
+}
 float weatherDensity(vec3 p,float observerHeight,float lod){
  float height=weatherHeight(p,observerHeight);
  float z=(height-uWeatherLayer.x)/uWeatherLayer.y;

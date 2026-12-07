@@ -120,7 +120,7 @@ vec4 integrateWeather(vec3 d,float end,bool allowSkyCache){
    float distance=position+stepLength*.5;
    vec3 p=d*distance;
    float footprint=max(.001,distance*uTanFov*2./uWeatherResolution.y);
-   float lod=clamp(log2(footprint*(64./14.)),-6.,3.);
+   float lod=weatherDensityLod(footprint);
 #ifdef OBSERVATORY_WEATHER_COMPUTE
    float density;
    // Two-point Gaussian quadrature resolves density between coarse march
