@@ -2,8 +2,10 @@
 #include "surface.hpp"
 #include "weather_control.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 namespace observatory {
 // All lengths below are kilometres; time is continuous display seconds, never
@@ -198,6 +200,51 @@ inline WeatherState weatherAt(WeatherClimate c, TravelLocation location,
   return w;
 }
 constexpr int weatherNoiseSize = 64;
+struct WeatherNoiseGradients {
+  Vec3 shape{}, regional{};
+};
+// Bounds for the continuous trilinear primary field and regional mip one.
+// The caller uses a separate value-error guard for filtering/half storage.
+inline WeatherNoiseGradients
+weatherNoiseGradients(const std::vector<uint8_t> &data) {
+  constexpr int n = weatherNoiseSize;
+  if (data.size() != n * n * n * 4)
+    throw std::invalid_argument("Weather gradient source has the wrong size");
+  constexpr std::array<int, 4> weights{55, 27, 12, 6};
+  std::array<int, 3> shape{}, regional{};
+  for (int z = 0; z < n; ++z)
+    for (int y = 0; y < n; ++y)
+      for (int x = 0; x < n; ++x) {
+        const int a = ((z * n + y) * n + x) * 4;
+        for (int axis = 0; axis < 3; ++axis) {
+          const int b =
+              ((((z + (axis == 2)) % n) * n + (y + (axis == 1)) % n) * n +
+               (x + (axis == 0)) % n) *
+              4;
+          int difference = 0;
+          for (int channel = 0; channel < 4; ++channel)
+            difference += weights[channel] *
+                          (int(data[b + channel]) - int(data[a + channel]));
+          shape[axis] = std::max(shape[axis], std::abs(difference));
+          regional[axis] =
+              std::max(regional[axis], std::abs(int(data[b]) - int(data[a])));
+        }
+      }
+  // Binary fractions remain rounded upward when uploaded as float uniforms.
+  const auto roundUp = [](double value) {
+    return std::ceil(value * 1024.) / 1024.;
+  };
+  const auto primary = [&](int axis) {
+    return roundUp(double(shape[axis]) * n / 25500.);
+  };
+  const auto region = [&](int axis) {
+    // Mip-one neighbours span two source cells. Include two byte codes for
+    // mip conversion before converting the slope to a unit-period domain.
+    return roundUp(double(regional[axis]) * n / 255. + n / 255.);
+  };
+  return {{primary(0), primary(1), primary(2)},
+          {region(0), region(1), region(2)}};
+}
 inline std::vector<uint8_t> weatherNoise() {
   std::vector<uint8_t> data(weatherNoiseSize * weatherNoiseSize *
                             weatherNoiseSize * 4);

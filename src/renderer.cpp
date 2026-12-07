@@ -208,6 +208,11 @@ GLuint Renderer::program(const std::string &fragment, const std::string &vertex,
                           "#define OBSERVATORY_NATIVE_PREPARED_RAY\n"
                           "#define OBSERVATORY_NATIVE_PAIRED_DENSITY\n");
 #endif
+#ifndef __EMSCRIPTEN__
+  if (fragment == "weather.frag" && weatherEmptyProgram)
+    fragmentSource.insert(fragmentSource.find('\n') + 1,
+                          "#define OBSERVATORY_EMPTY_CERTIFICATE_CACHE\n");
+#endif
   // Weather is a construction-time option. Remove its unreachable branches
   // from the large composite shader instead of retaining a uniform branch.
   if (fragment == "post.frag")
@@ -673,6 +678,18 @@ Renderer::Renderer(std::string dir, StarfieldOptions options,
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#ifndef __EMSCRIPTEN__
+      if (surfaceOptions.weatherEmptyCache &&
+          !std::getenv("OBSERVATORY_DISABLE_EMPTY_WEATHER") &&
+          surfaceOptions.weatherCache && !surfaceOptions.weatherCompute &&
+          (!graphics || graphics->clouds == 1.)) {
+        try {
+          weatherEmptyProgram = program("weather-empty.frag");
+        } catch (const std::exception &e) {
+          std::cerr << "Empty certificate unavailable: " << e.what() << '\n';
+        }
+      }
+#endif
       weatherProgram = program("weather.frag");
       if (surfaceOptions.weatherCompute) {
         try {
@@ -809,6 +826,8 @@ Renderer::Renderer(std::string dir, StarfieldOptions options,
         throw std::runtime_error("Cloud light cache framebuffer unavailable");
       floatingNoise = needsFloatingWeatherNoise();
       auto volume = weatherNoise();
+      if (weatherEmptyProgram)
+        weatherGradients = weatherNoiseGradients(volume);
       glGenTextures(1, &weatherNoiseTexture);
       textures.push_back(weatherNoiseTexture);
       glBindTexture(GL_TEXTURE_3D, weatherNoiseTexture);
@@ -965,6 +984,7 @@ bool Renderer::releaseSizeTargetsFor(int width, int height) {
   release(composite);
   release(weather);
   release(skyWeatherCache);
+  release(weatherEmptyCache);
   release(weatherPixels);
   release(weatherSkyPixels);
   if (surface)
@@ -979,6 +999,7 @@ Renderer::~Renderer() {
   release(composite);
   release(weather);
   release(skyWeatherCache);
+  release(weatherEmptyCache);
   release(rainDensityCache);
   release(weatherPixels);
   release(weatherSkyPixels);
@@ -1420,6 +1441,10 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
     if (surfaceOptions.weatherCache)
       target(skyWeatherCache, (cloudWidth + 2) / 3, (cloudHeight + 1) / 2,
              false, false, GL_RGBA16F, weatherSkyComputeProgram != 0);
+    if (weatherEmptyProgram) {
+      target(weatherEmptyCache, (cloudWidth + 5) / 6, (cloudHeight + 3) / 4,
+             false, false, GL_R8, true);
+    }
     // Ground and partial MSAA pixels retain exact, display-resolution paths.
     target(weather, cloudWidth, cloudHeight, false, true, GL_RGBA16F,
            weatherComputeProgram != 0);
@@ -1434,12 +1459,19 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
     auto prepareWeather = [&](GLuint p) {
       common(p, s, w, h);
       weatherUniforms(p, s);
+      if (weatherEmptyProgram) {
+        bind(p, 2, "uWeatherEmptyCache", weatherEmptyCache.texture);
+        vector(p, "uWeatherShapeGradient", weatherGradients.shape);
+        vector(p, "uWeatherRegionalGradient", weatherGradients.regional);
+        glUniform2f(uniformLocation(p, "uWeatherCertificateResolution"),
+                    weatherEmptyCache.width, weatherEmptyCache.height);
+      }
       scalar(p, "uOpacity", opacity);
       bind(p, 10, "uAtmosphericOptics", opticsPhaseTexture);
       bind(p, 3, "uWeatherRainCache", rainDensityCache.texture);
       integer(p, "uAtmosphericOpticsEnabled", surfaceOptions.atmosphericOptics);
-      glUniform2f(uniformLocation(p, "uOpticsLiquid"),
-                  weatherState.cloudLiquid, weatherState.fogLiquid);
+      glUniform2f(uniformLocation(p, "uOpticsLiquid"), weatherState.cloudLiquid,
+                  weatherState.fogLiquid);
       const double elevation = std::asin(std::clamp(s.sunLocal.y, -1., 1.));
       glUniform2f(uniformLocation(p, "uOpticsSun"), elevation,
                   std::cos(elevation));
@@ -1476,6 +1508,17 @@ void Renderer::renderScene(int w, int h, const Scene &s, double seconds,
         glBindFramebuffer(GL_FRAMEBUFFER, skyWeatherCache.framebuffer);
         glViewport(0, 0, skyWeatherCache.width, skyWeatherCache.height);
         quad(skyFragment);
+      }
+    }
+    if (weatherEmptyProgram) {
+      glBindFramebuffer(GL_FRAMEBUFFER, weatherEmptyCache.framebuffer);
+      glViewport(0, 0, weatherEmptyCache.width, weatherEmptyCache.height);
+      if (weatherState.storm != 0.) {
+        const float zero[4]{};
+        glClearBufferfv(GL_COLOR, 0, zero);
+      } else {
+        prepareWeather(weatherEmptyProgram);
+        quad(weatherEmptyProgram);
       }
     }
     WEATHER_PROFILE_STAGE(7);

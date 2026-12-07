@@ -67,6 +67,7 @@ bool CObservatory::draw(const SRenderData &data) {
             observatory::StarfieldOptions{}, [] {
               observatory::SurfaceOptions options{true};
               options.weatherComposite = true;
+              options.weatherEmptyCache = true;
               return options;
             }());
         controls =
@@ -109,6 +110,7 @@ bool CObservatory::draw(const SRenderData &data) {
             [] {
               observatory::SurfaceOptions options{true};
               options.weatherComposite = true;
+              options.weatherEmptyCache = true;
               return options;
             }(),
             controls->menu.graphics.applied);

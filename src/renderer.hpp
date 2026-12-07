@@ -144,6 +144,9 @@ private:
          weatherPixelProgram = 0, weatherClearComputeProgram = 0;
   GLuint weatherFusedProgram = 0, weatherFusedCalmProgram = 0,
          weatherFusedClearProgram = 0;
+  GLuint weatherEmptyProgram = 0;
+  Target weatherEmptyCache;
+  WeatherNoiseGradients weatherGradients;
   int weatherClearRows = 0;
   GLuint giant = 0, mountains = 0, noise = 0, ringProfile = 0, giantSlab = 0,
          terrainNormal = 0, terrainGeometry = 0, horizonA = 0, horizonB = 0,

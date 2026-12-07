@@ -24,6 +24,8 @@ struct SurfaceOptions {
   bool weatherComputeAuto = true;
   // Native hosts opt in; reference renderers keep their separate post pass.
   bool weatherComposite = false;
+  // Native hosts opt in to exact empty-cloud certificates over terrain.
+  bool weatherEmptyCache = false;
 };
 struct TravelLocation {
   double latitude, longitude;

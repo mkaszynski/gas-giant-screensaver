@@ -278,13 +278,20 @@ void main(){
  float coverage=0.;
  if(uv.y<uSurfaceFraction)coverage=texelFetch(uSurface,ivec2(uv*uResolution),0).a;
  bool edge=coverage>0.&&coverage<1.;
+#ifdef OBSERVATORY_EMPTY_CERTIFICATE_CACHE
+ weatherGroundColumn=coverage>=1.;
+#endif
 #ifdef OBSERVATORY_WEATHER_COMPUTE
  weatherNeedsSkyOutput=edge;
 #endif
  float distance=weatherDepth(uv,d,coverage);
  bool reused=false;
  if(uWeatherSkyPass&&coverage>0.){color=vec4(0.,0.,0.,-1.);reused=true;}
- if(!reused)color=integrateWeather(d,min(100.,distance),!uWeatherSkyPass&&uWeatherCacheEnabled&&coverage==0.);
+ if(!reused)color=integrateWeather(d,min(100.,distance),!uWeatherSkyPass&&uWeatherCacheEnabled&&(coverage==0.
+#ifdef OBSERVATORY_EMPTY_CERTIFICATE_CACHE
+ ||weatherGroundColumn
+#endif
+ ));
  // Only partially covered pixels need both paths. The post pass combines their
  // original MSAA coverage, so opaque land cannot erase the cloudy sky beside it.
  skyWeather=vec4(0.,0.,0.,1.);

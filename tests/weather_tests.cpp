@@ -7,6 +7,97 @@ void require(bool condition, const char *message) {
   if (!condition)
     throw std::runtime_error(message);
 }
+void testNoiseGradients(const std::vector<uint8_t> &noise) {
+  const auto bound = weatherNoiseGradients(noise);
+  const std::array<double, 3> shapeBound{bound.shape.x, bound.shape.y,
+                                         bound.shape.z};
+  const std::array<double, 3> regionBound{bound.regional.x, bound.regional.y,
+                                          bound.regional.z};
+  for (auto value : shapeBound)
+    require(value >= 0. && double(float(value)) == value,
+            "primary bounds upload exactly as float");
+  for (auto value : regionBound)
+    require(value > 0. && double(float(value)) == value,
+            "regional bounds upload exactly as float");
+  bool rejected = false;
+  try {
+    weatherNoiseGradients(std::vector<uint8_t>{0});
+  } catch (const std::invalid_argument &) {
+    rejected = true;
+  }
+  require(rejected, "gradient source size must be validated");
+  constexpr int n = weatherNoiseSize;
+  std::vector<uint8_t> ramp(n * n * n * 4);
+  for (int z = 0; z < n; ++z)
+    for (int y = 0; y < n; ++y)
+      for (int x = 0; x < n; ++x)
+        ramp[((z * n + y) * n + x) * 4] = uint8_t(x * 4);
+  const auto wrapped = weatherNoiseGradients(ramp);
+  require(wrapped.shape.x >= .55 * 252. * n / 255. && wrapped.shape.y == 0. &&
+              wrapped.shape.z == 0.,
+          "primary bound includes the larger periodic wrap edge");
+  require(wrapped.regional.x >= 252. * n / 255.,
+          "regional bound includes periodic wrap edges");
+  std::vector<double> primary(n * n * n), regional((n / 2) * (n / 2) * (n / 2));
+  for (size_t index = 0; index < primary.size(); ++index)
+    primary[index] = (.55 * noise[index * 4] + .27 * noise[index * 4 + 1] +
+                      .12 * noise[index * 4 + 2] + .06 * noise[index * 4 + 3]) /
+                     255.;
+  for (int z = 0; z < n / 2; ++z)
+    for (int y = 0; y < n / 2; ++y)
+      for (int x = 0; x < n / 2; ++x) {
+        int sum = 0;
+        for (int dz = 0; dz < 2; ++dz)
+          for (int dy = 0; dy < 2; ++dy)
+            for (int dx = 0; dx < 2; ++dx)
+              sum +=
+                  noise[(((z * 2 + dz) * n + y * 2 + dy) * n + x * 2 + dx) * 4];
+        regional[(z * (n / 2) + y) * (n / 2) + x] = std::round(sum / 8.) / 255.;
+      }
+  const auto sample = [](const std::vector<double> &field, int size,
+                         Vec3 point) {
+    const std::array<double, 3> q{point.x * size - .5, point.y * size - .5,
+                                  point.z * size - .5};
+    std::array<int, 3> base{};
+    std::array<double, 3> fraction{};
+    for (int axis = 0; axis < 3; ++axis) {
+      base[axis] = int(std::floor(q[axis]));
+      fraction[axis] = q[axis] - base[axis];
+    }
+    const auto wrap = [size](int value) {
+      return (value % size + size) % size;
+    };
+    double result = 0.;
+    for (int z = 0; z < 2; ++z)
+      for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x)
+          result +=
+              field[(wrap(base[2] + z) * size + wrap(base[1] + y)) * size +
+                    wrap(base[0] + x)] *
+              (x ? fraction[0] : 1. - fraction[0]) *
+              (y ? fraction[1] : 1. - fraction[1]) *
+              (z ? fraction[2] : 1. - fraction[2]);
+    return result;
+  };
+  for (int index = 0; index < 2000; ++index) {
+    const auto random = [index](int axis) {
+      return weather_detail::unit(weather_detail::hash(index, axis, 41));
+    };
+    Vec3 point{random(0) * 2. - .5, random(1) * 2. - .5, random(2) * 2. - .5};
+    Vec3 delta{random(3) * .06 - .03, random(4) * .06 - .03,
+               random(5) * .06 - .03};
+    const Vec3 distance{std::abs(delta.x), std::abs(delta.y),
+                        std::abs(delta.z)};
+    require(std::abs(sample(primary, n, point + delta) -
+                     sample(primary, n, point)) <=
+                dot(bound.shape, distance) + 1.e-12,
+            "primary bounds enclose continuous periodic interpolation");
+    require(std::abs(sample(regional, n / 2, point + delta) -
+                     sample(regional, n / 2, point)) <=
+                dot(bound.regional, distance) + 1.e-12,
+            "regional bounds enclose quantized mip interpolation");
+  }
+}
 int main() {
   try {
     WeatherState calm;
@@ -203,6 +294,7 @@ int main() {
                 c.ocean >= 0 && c.ocean <= 1,
             "regional climate reads actual biome data");
     auto noise = weatherNoise();
+    testNoiseGradients(noise);
     require(noise.size() == 64 * 64 * 64 * 4,
             "noise cache has bounded one-MiB storage");
     int min = 255, max = 0;
